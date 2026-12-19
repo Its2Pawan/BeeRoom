@@ -1,0 +1,24 @@
+# BeeRoom Chromium patch series — apply order (quilt-style).
+#
+# STATUS: every patch below is currently a NOT COMPILED / PLACEHOLDER
+# patch plan (header + stub diff skeleton), not a working patch.
+# scripts/build-chromium.sh reads this file for order, skips any patch
+# containing "NOT COMPILED" with a loud warning, and applies the rest
+# with `git apply` in the order listed. Real hunks are written on the
+# VPS against a pinned Chromium stable branch (docs/VPS-BUILD.md);
+# when a patch becomes real, remove its NOT COMPILED marker and keep
+# its header (origin + licence + risk notes) up to date.
+#
+# Order rationale: functional bridges first (proxy, extensions,
+# devtools, privacy, downloads), branding last so cosmetic conflicts
+# never block functional rebases. Extension patch 0002 is expected to
+# split into a sub-series (0002a, 0002b, ...) when written for real;
+# list sub-patches here in apply order when that happens.
+#
+# One patch per line. Blank lines and #-comments are ignored.
+0001-proxy-config-service.patch
+0002-extension-system-android.patch
+0003-devtools-cdp-localhost.patch
+0004-content-settings-privacy.patch
+0005-download-manager-hooks.patch
+0006-branding-beeroom.patch
