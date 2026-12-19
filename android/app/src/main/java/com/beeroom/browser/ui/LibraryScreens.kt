@@ -1,5 +1,9 @@
 package com.beeroom.browser.ui
 
+import android.app.DownloadManager
+import android.content.Context
+import android.content.Intent
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -11,13 +15,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
@@ -29,12 +34,14 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -70,7 +77,12 @@ fun BookmarksScreen(state: AppState, viewModel: AppViewModel) {
         }
         Spacer(Modifier.height(8.dp))
         if (visible.isEmpty()) {
-            EmptyState("No bookmarks", "Star a page from the browser menu to save it here.")
+            EmptyState(
+                if (state.bookmarks.isEmpty()) "No bookmarks" else "No matches",
+                if (state.bookmarks.isEmpty())
+                    "Star a page from the browser menu to save it here."
+                else "Nothing matches your search or folder filter.",
+            )
         } else {
             LazyColumn(Modifier.fillMaxSize()) {
                 items(visible, key = { it.id }) { bookmark ->
@@ -128,7 +140,12 @@ fun HistoryScreen(state: AppState, viewModel: AppViewModel) {
         }
         Spacer(Modifier.height(8.dp))
         if (visible.isEmpty()) {
-            EmptyState("No history", "Pages you visit will appear here. Private tabs never do.")
+            EmptyState(
+                if (state.history.isEmpty()) "No history" else "No matches",
+                if (state.history.isEmpty())
+                    "Pages you visit will appear here. Private tabs never do."
+                else "Nothing matches your search.",
+            )
         } else {
             LazyColumn(Modifier.fillMaxSize()) {
                 items(visible, key = { it.id }) { entry ->
@@ -194,10 +211,32 @@ fun HistoryScreen(state: AppState, viewModel: AppViewModel) {
 fun DownloadsScreen(state: AppState, viewModel: AppViewModel) {
     var filter by remember { mutableStateOf<DownloadState?>(null) }
     val visible = state.downloads.filter { filter == null || it.state == filter }
+    val context = LocalContext.current
+    // Pull the real list/progress from the system DownloadManager.
+    LaunchedEffect(Unit) { viewModel.updateDownloadsFromSystem() }
 
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         Spacer(Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                "${state.downloads.size} downloads",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f),
+            )
+            OutlinedButton(onClick = { viewModel.updateDownloadsFromSystem() }) {
+                Icon(Icons.Filled.Refresh, contentDescription = null)
+                Spacer(Modifier.width(6.dp)); Text("Refresh")
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(
+            Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             FilterChip(selected = filter == null, onClick = { filter = null },
                 label = { Text("All") })
             listOf(DownloadState.DOWNLOADING, DownloadState.PAUSED,
@@ -211,7 +250,12 @@ fun DownloadsScreen(state: AppState, viewModel: AppViewModel) {
         }
         Spacer(Modifier.height(12.dp))
         if (visible.isEmpty()) {
-            EmptyState("No downloads", "Files you download will show up here with progress.")
+            EmptyState(
+                if (state.downloads.isEmpty()) "No downloads" else "No matches",
+                if (state.downloads.isEmpty())
+                    "Files you download will show up here with progress."
+                else "No downloads in this state.",
+            )
         } else {
             LazyColumn(
                 Modifier.fillMaxSize(),
@@ -272,39 +316,39 @@ fun DownloadsScreen(state: AppState, viewModel: AppViewModel) {
                         Spacer(Modifier.height(10.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             when (download.state) {
-                                DownloadState.DOWNLOADING -> {
+                                DownloadState.DOWNLOADING, DownloadState.QUEUED,
+                                DownloadState.PAUSED -> {
+                                    // System DownloadManager has no public pause API,
+                                    // so no fake Pause button: Cancel is real.
                                     OutlinedButton(onClick = {
-                                        viewModel.setDownloadState(download.id, DownloadState.PAUSED)
-                                    }) {
-                                        Icon(Icons.Filled.Pause, contentDescription = null)
-                                        Spacer(Modifier.width(6.dp)); Text("Pause")
-                                    }
-                                    OutlinedButton(onClick = {
-                                        viewModel.setDownloadState(download.id, DownloadState.CANCELLED)
-                                    }) { Text("Cancel") }
+                                        cancelDownload(context, download.id)
+                                        viewModel.removeDownload(download.id)
+                                        viewModel.setStatus("Download cancelled: ${download.filename}")
+                                    }) { Text("Cancel download") }
                                 }
-                                DownloadState.PAUSED, DownloadState.FAILED,
-                                DownloadState.CANCELLED -> {
-                                    OutlinedButton(onClick = {
-                                        viewModel.setDownloadState(download.id, DownloadState.DOWNLOADING)
-                                    }) {
+                                DownloadState.FAILED, DownloadState.CANCELLED -> {
+                                    OutlinedButton(onClick = { viewModel.openUrl(download.url) }) {
                                         Icon(Icons.Filled.PlayArrow, contentDescription = null)
-                                        Spacer(Modifier.width(6.dp))
-                                        Text(if (download.state == DownloadState.PAUSED) "Resume" else "Retry")
+                                        Spacer(Modifier.width(6.dp)); Text("Retry")
                                     }
-                                    OutlinedButton(onClick = { viewModel.removeDownload(download.id) }) {
-                                        Text("Remove")
-                                    }
-                                }
-                                DownloadState.QUEUED -> {
                                     OutlinedButton(onClick = {
-                                        viewModel.setDownloadState(download.id, DownloadState.CANCELLED)
-                                    }) { Text("Cancel") }
+                                        cancelDownload(context, download.id)
+                                        viewModel.removeDownload(download.id)
+                                    }) { Text("Remove") }
                                 }
                                 DownloadState.COMPLETED -> {
-                                    OutlinedButton(onClick = { viewModel.removeDownload(download.id) }) {
+                                    Button(onClick = {
+                                        openDownloadedFile(context, download.id, download.filename) { msg ->
+                                            viewModel.setStatus(msg)
+                                        }
+                                    }) { Text("Open file") }
+                                    OutlinedButton(onClick = {
+                                        cancelDownload(context, download.id)
+                                        viewModel.removeDownload(download.id)
+                                        viewModel.setStatus("Deleted: ${download.filename}")
+                                    }) {
                                         Icon(Icons.Filled.Delete, contentDescription = null)
-                                        Spacer(Modifier.width(6.dp)); Text("Remove from list")
+                                        Spacer(Modifier.width(6.dp)); Text("Delete file")
                                     }
                                 }
                             }
@@ -315,4 +359,34 @@ fun DownloadsScreen(state: AppState, viewModel: AppViewModel) {
             }
         }
     }
+}
+
+/** Remove a download (and its file) from the system DownloadManager. */
+private fun cancelDownload(context: Context, downloadId: Long) {
+    runCatching {
+        val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+        dm.remove(downloadId)
+    }
+}
+
+/** Open a completed download with the system viewer for its MIME type. */
+private fun openDownloadedFile(
+    context: Context,
+    downloadId: Long,
+    filename: String,
+    onError: (String) -> Unit,
+) {
+    val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+    val uri = runCatching { dm.getUriForDownloadedFile(downloadId) }.getOrNull()
+    if (uri == null) {
+        onError("File not found on device: $filename")
+        return
+    }
+    val mime = runCatching { dm.getMimeTypeForDownloadedFile(downloadId) }.getOrNull()
+    val intent = Intent(Intent.ACTION_VIEW).apply {
+        setDataAndType(uri, mime ?: "*/*")
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    runCatching { context.startActivity(intent) }
+        .onFailure { onError("No app can open $filename") }
 }

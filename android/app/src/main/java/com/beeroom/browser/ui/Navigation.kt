@@ -55,7 +55,7 @@ sealed interface Screen {
     }
     data object ThemeEditor : Screen { override val title = "Theme editor" }
     data object Proxy : Screen { override val title = "Proxy manager" }
-    data object Extensions : Screen { override val title = "Extensions" }
+    data object Extensions : Screen { override val title = "Extensions (userscripts)" }
     data object DevTools : Screen { override val title = "DevTools" }
     data object Privacy : Screen { override val title = "Privacy center" }
 
@@ -127,7 +127,6 @@ fun BeeRoomApp(viewModel: AppViewModel, engine: ChromiumEngine?) {
                             }
                         }
                     },
-                    actions = { SampleDataBadge(state.usingSampleData) },
                 )
             }
         },
@@ -168,7 +167,7 @@ fun BeeRoomApp(viewModel: AppViewModel, engine: ChromiumEngine?) {
                 Screen.ThemeEditor -> ThemeEditorScreen(state = state, viewModel = viewModel)
                 Screen.Proxy -> ProxyScreen(state = state, viewModel = viewModel)
                 Screen.Extensions -> ExtensionsScreen(state = state, viewModel = viewModel)
-                Screen.DevTools -> DevToolsScreen(state = state, viewModel = viewModel)
+                Screen.DevTools -> DevToolsScreen(state = state, viewModel = viewModel, engine = engine)
                 Screen.Privacy -> PrivacyScreen(state = state, viewModel = viewModel)
             }
         }

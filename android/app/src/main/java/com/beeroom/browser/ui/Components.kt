@@ -47,7 +47,9 @@ fun GlassCard(
 ) {
     val tokens = LocalBeeRoomTokens.current
     val colors = CardDefaults.cardColors(
-        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = tokens.glassAlpha),
+        containerColor = MaterialTheme.colorScheme.surface.copy(
+            alpha = (tokens.glassAlpha - tokens.glassBlurDp / 250f).coerceIn(0.05f, 1f),
+        ),
     )
     val shape = RoundedCornerShape(tokens.cornerRadiusDp.dp)
     if (onClick != null) {
@@ -73,23 +75,6 @@ fun SectionHeader(title: String, subtitle: String? = null) {
         )
     }
     Spacer(Modifier.height(10.dp))
-}
-
-@Composable
-fun SampleDataBadge(visible: Boolean) {
-    if (!visible) return
-    Box(
-        Modifier
-            .clip(RoundedCornerShape(8.dp))
-            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.18f))
-            .padding(horizontal = 8.dp, vertical = 3.dp),
-    ) {
-        Text(
-            "SAMPLE DATA — Rust core not linked",
-            fontSize = 10.sp, fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.primary,
-        )
-    }
 }
 
 @Composable
@@ -268,4 +253,12 @@ fun formatRelativeTime(epochMs: Long): String {
         else -> java.time.Instant.ofEpochMilli(epochMs)
             .atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString()
     }
+}
+
+/** Host part of a URL for display/shortcuts ("" for internal pages). */
+fun hostOf(url: String): String {
+    val parsed = runCatching { android.net.Uri.parse(url).host }.getOrNull()
+    if (!parsed.isNullOrBlank()) return parsed.removePrefix("www.")
+    return url.removePrefix("https://").removePrefix("http://")
+        .substringBefore('/').substringBefore('?').removePrefix("www.")
 }

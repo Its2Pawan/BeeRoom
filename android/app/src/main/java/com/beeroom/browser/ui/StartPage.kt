@@ -49,15 +49,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.beeroom.browser.core.SampleData
 import kotlinx.coroutines.delay
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 
 /**
- * Start-page dashboard: live clock/date, omnibox search, shortcuts grid,
- * bookmarks + recent-history rows, and quick actions into the power
- * screens (DevTools, proxy, extensions, privacy, theme).
+ * Start-page dashboard: live clock/date, omnibox search, shortcuts grid
+ * (real bookmarks + most-visited history sites), bookmarks + recent rows,
+ * and quick actions. No sample/demo content anywhere.
  */
 @Composable
 fun StartPage(state: AppState, viewModel: AppViewModel, modifier: Modifier = Modifier) {
@@ -89,7 +88,7 @@ fun StartPage(state: AppState, viewModel: AppViewModel, modifier: Modifier = Mod
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text("🐝 BeeRoom", fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                SampleDataBadge(state.usingSampleData)
+                PillBadge(state.settings.engineMode.label.uppercase())
             }
 
             if (state.settings.showStartClock) {
@@ -137,7 +136,7 @@ fun StartPage(state: AppState, viewModel: AppViewModel, modifier: Modifier = Mod
                     label = { Text("Proxy") },
                     leadingIcon = { Icon(Icons.Filled.Language, contentDescription = null) })
                 AssistChip(onClick = { viewModel.navigate(Screen.Extensions) },
-                    label = { Text("Extensions") },
+                    label = { Text("Userscripts") },
                     leadingIcon = { Icon(Icons.Filled.Extension, contentDescription = null) })
                 AssistChip(onClick = { viewModel.navigate(Screen.Privacy) },
                     label = { Text("Privacy") },
@@ -150,16 +149,47 @@ fun StartPage(state: AppState, viewModel: AppViewModel, modifier: Modifier = Mod
                     leadingIcon = { Icon(Icons.Filled.Download, contentDescription = null) })
             }
 
-            SectionHeader("Shortcuts")
+            if (state.settings.homepage.isNotBlank()) {
+                Spacer(Modifier.height(12.dp))
+                AssistChip(
+                    onClick = { viewModel.openUrl(state.settings.homepage) },
+                    label = { Text("Homepage · ${hostOf(state.settings.homepage)}") },
+                    leadingIcon = { Icon(Icons.Filled.Language, contentDescription = null) },
+                )
+            }
+
+            SectionHeader("Shortcuts", "Your bookmarks and most-visited sites")
+            // Real shortcuts: bookmarks first, then top history sites
+            // (by visit count, one per host, bookmark hosts excluded).
+            val bookmarkHosts = state.bookmarks.map { hostOf(it.url) }.toSet()
+            val shortcuts = (
+                state.bookmarks.map { it.title to it.url } +
+                    state.history
+                        .filter { it.url.startsWith("http") && hostOf(it.url) !in bookmarkHosts }
+                        .groupBy { hostOf(it.url) }
+                        .values.map { entries ->
+                            val best = entries.maxByOrNull { it.visitCount } ?: entries.first()
+                            Triple(best.title, best.url, entries.sumOf { it.visitCount })
+                        }
+                        .sortedByDescending { it.third }
+                        .map { it.first to it.second }
+                ).distinctBy { hostOf(it.second) }.take(8)
+            if (shortcuts.isEmpty()) {
+                Text(
+                    "No shortcuts yet — bookmark a page or visit a site and it will appear here.",
+                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f),
+                )
+                Spacer(Modifier.height(8.dp))
+            }
             // 4-column grid built from rows (inside a vertical scroll).
-            SampleData.shortcuts.chunked(4).forEach { rowItems ->
+            shortcuts.chunked(4).forEach { rowItems ->
                 Row(
                     Modifier.fillMaxWidth().padding(bottom = 12.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    rowItems.forEach { shortcut ->
+                    rowItems.forEach { (title, url) ->
                         Surface(
-                            onClick = { viewModel.openUrl(shortcut.url) },
+                            onClick = { viewModel.openUrl(url) },
                             shape = RoundedCornerShape(tokens.cornerRadiusDp.dp),
                             color = MaterialTheme.colorScheme.surface.copy(alpha = tokens.glassAlpha),
                             modifier = Modifier.weight(1f).height(88.dp)
@@ -169,9 +199,9 @@ fun StartPage(state: AppState, viewModel: AppViewModel, modifier: Modifier = Mod
                                 Modifier.padding(12.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                             ) {
-                                FaviconCircle(shortcut.title, sizeDp = 40)
+                                FaviconCircle(title.ifBlank { hostOf(url) }, sizeDp = 40)
                                 Spacer(Modifier.height(8.dp))
-                                Text(shortcut.title, fontSize = 12.sp, maxLines = 1)
+                                Text(title.ifBlank { hostOf(url) }, fontSize = 12.sp, maxLines = 1)
                             }
                         }
                     }

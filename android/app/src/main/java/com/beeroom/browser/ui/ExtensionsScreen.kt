@@ -12,10 +12,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Extension
-import androidx.compose.material.icons.filled.FolderOpen
-import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
@@ -32,103 +31,109 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.beeroom.browser.core.ExtensionCompatibility
-import com.beeroom.browser.core.ExtensionUi
+import com.beeroom.browser.core.UserScript
 
 /**
- * Extension manager: list with enable/disable, permissions detail,
- * compatibility badge (from extensions.rs unsupported_apis), remove,
- * and unpacked installs gated behind developer mode.
+ * Extensions in Light mode = userscripts, honestly labelled. A userscript
+ * is name + match pattern + JavaScript, injected into matching pages by
+ * the Light engine. Full Chromium extensions (manifest.json, chrome.*
+ * APIs) need Chromium (full) mode built on the VPS — they cannot run in
+ * Light mode, and this screen does not pretend to install them.
  */
 @Composable
 fun ExtensionsScreen(state: AppState, viewModel: AppViewModel) {
-    var detail by remember { mutableStateOf<ExtensionUi?>(null) }
-    var confirmRemove by remember { mutableStateOf<ExtensionUi?>(null) }
-    var showInstall by remember { mutableStateOf(false) }
+    var showAdd by remember { mutableStateOf(false) }
+    var viewing by remember { mutableStateOf<UserScript?>(null) }
+    var confirmRemove by remember { mutableStateOf<UserScript?>(null) }
 
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         Spacer(Modifier.height(8.dp))
+        GlassCard(Modifier.fillMaxWidth()) {
+            Text("Extensions (userscripts) — Light mode", fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "Light mode runs userscripts: your JavaScript injected into " +
+                    "pages whose URL matches the pattern. Full Chromium " +
+                    "extensions need Chromium (full) mode (VPS build) and " +
+                    "cannot be installed here.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
+            )
+        }
         SettingToggle(
-            "Extensions enabled",
-            "Master switch for the extension runtime",
+            "Userscripts enabled",
+            "Master switch for all userscripts",
             state.settings.extensionsEnabled,
         ) { v -> viewModel.updateSettings { it.copy(extensionsEnabled = v) } }
-        SettingToggle(
-            "Developer mode",
-            "Required to install unpacked extensions",
-            state.settings.extensionDevMode,
-        ) { v -> viewModel.updateSettings { it.copy(extensionDevMode = v) } }
-
-        if (state.settings.extensionDevMode) {
-            Spacer(Modifier.height(8.dp))
-            Button(onClick = { showInstall = true }, modifier = Modifier.fillMaxWidth()) {
-                Icon(Icons.Filled.FolderOpen, contentDescription = null)
-                Spacer(Modifier.width(8.dp))
-                Text("Install unpacked extension")
-            }
+        Button(onClick = { showAdd = true }, modifier = Modifier.fillMaxWidth()) {
+            Icon(Icons.Filled.Add, contentDescription = null)
+            Spacer(Modifier.width(8.dp))
+            Text("Add userscript")
         }
         Spacer(Modifier.height(12.dp))
 
-        if (state.extensions.isEmpty()) {
-            EmptyState("No extensions", "Installed extensions will appear here.")
+        if (state.userscripts.isEmpty()) {
+            EmptyState(
+                "No userscripts",
+                "Add one with a name, a URL match pattern and JavaScript code.",
+            )
         } else {
             LazyColumn(
                 Modifier.fillMaxSize(),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                items(state.extensions, key = { it.id }) { ext ->
+                items(state.userscripts, key = { it.id }) { script ->
                     GlassCard(Modifier.fillMaxWidth()) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Filled.Extension, contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary)
+                            Icon(
+                                Icons.Filled.Code, contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
                             Spacer(Modifier.width(10.dp))
                             Column(Modifier.weight(1f)) {
-                                Text(ext.name, fontWeight = FontWeight.SemiBold)
-                                Text("v${ext.version} · ${ext.id}", fontSize = 11.sp,
-                                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.55f))
+                                Text(script.name, fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    "Matches: ${script.matchPattern}",
+                                    fontSize = 11.sp, fontFamily = FontFamily.Monospace,
+                                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.55f),
+                                )
                             }
                             Switch(
-                                checked = ext.enabled && state.settings.extensionsEnabled,
+                                checked = script.enabled && state.settings.extensionsEnabled,
                                 enabled = state.settings.extensionsEnabled,
-                                onCheckedChange = { viewModel.setExtensionEnabled(ext.id, it) },
+                                onCheckedChange = {
+                                    viewModel.setUserScriptEnabled(script.id, it)
+                                },
                             )
                         }
                         Spacer(Modifier.height(8.dp))
-                        Text(ext.description, style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.75f))
-                        Spacer(Modifier.height(10.dp))
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            CompatibilityBadge(ext.compatibility)
-                            if (ext.fromUnpacked) PillBadge("UNPACKED")
-                            if (!ext.enabled) PillBadge("DISABLED")
-                        }
-                        if (ext.unsupportedApis.isNotEmpty()) {
-                            Spacer(Modifier.height(8.dp))
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Filled.Warning, contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.error)
-                                Spacer(Modifier.width(6.dp))
-                                Text(
-                                    "Unsupported APIs: ${ext.unsupportedApis.joinToString(", ")}",
-                                    fontSize = 12.sp, color = MaterialTheme.colorScheme.error,
-                                )
+                            if (script.enabled && state.settings.extensionsEnabled) {
+                                PillBadge("ACTIVE")
+                            } else {
+                                PillBadge("DISABLED")
                             }
+                            Text(
+                                "${script.code.lines().size} lines of JavaScript",
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.55f),
+                            )
                         }
                         Spacer(Modifier.height(10.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(onClick = { detail = ext }) {
-                                Text("Permissions (${ext.permissions.size + ext.hostPermissions.size})")
+                            OutlinedButton(onClick = { viewing = script }) {
+                                Text("View code")
                             }
-                            OutlinedButton(onClick = { confirmRemove = ext }) {
+                            OutlinedButton(onClick = { confirmRemove = script }) {
                                 Icon(Icons.Filled.Delete, contentDescription = null)
-                                Spacer(Modifier.width(6.dp)); Text("Remove")
+                                Spacer(Modifier.width(6.dp)); Text("Delete")
                             }
                         }
                     }
@@ -138,96 +143,101 @@ fun ExtensionsScreen(state: AppState, viewModel: AppViewModel) {
         }
     }
 
-    detail?.let { ext ->
+    if (showAdd) {
+        var name by remember { mutableStateOf("") }
+        var pattern by remember { mutableStateOf("*://*/*") }
+        var code by remember { mutableStateOf("") }
+        val valid = name.isNotBlank() && pattern.isNotBlank() && code.isNotBlank()
         AlertDialog(
-            onDismissRequest = { detail = null },
-            title = { Text(ext.name) },
+            onDismissRequest = { showAdd = false },
+            title = { Text("Add userscript") },
             text = {
                 Column {
-                    Text("Version ${ext.version}", style = MaterialTheme.typography.bodySmall)
-                    Spacer(Modifier.height(10.dp))
-                    Text("Permissions", fontWeight = FontWeight.SemiBold)
-                    if (ext.permissions.isEmpty()) Text("• none", fontSize = 13.sp)
-                    ext.permissions.forEach { Text("• $it", fontSize = 13.sp) }
-                    Spacer(Modifier.height(10.dp))
-                    Text("Host access", fontWeight = FontWeight.SemiBold)
-                    if (ext.hostPermissions.isEmpty()) Text("• none", fontSize = 13.sp)
-                    ext.hostPermissions.forEach { Text("• $it", fontSize = 13.sp) }
-                    if (ext.unsupportedApis.isNotEmpty()) {
-                        Spacer(Modifier.height(10.dp))
-                        Text("Unsupported on BeeRoom", fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.error)
-                        ext.unsupportedApis.forEach {
-                            Text("• $it", fontSize = 13.sp,
-                                color = MaterialTheme.colorScheme.error)
-                        }
-                    }
-                }
-            },
-            confirmButton = { Button(onClick = { detail = null }) { Text("Close") } },
-        )
-    }
-
-    confirmRemove?.let { ext ->
-        AlertDialog(
-            onDismissRequest = { confirmRemove = null },
-            title = { Text("Remove ${ext.name}?") },
-            text = { Text("Its data and permissions will be deleted from this profile.") },
-            confirmButton = {
-                Button(onClick = {
-                    viewModel.removeExtension(ext.id)
-                    confirmRemove = null
-                }) { Text("Remove") }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirmRemove = null }) { Text("Cancel") }
-            },
-        )
-    }
-
-    if (showInstall) {
-        var path by remember { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = { showInstall = false },
-            title = { Text("Install unpacked") },
-            text = {
-                Column {
-                    Text(
-                        "Folder containing manifest.json. The Rust core parses " +
-                            "and risk-checks the manifest before anything runs.",
-                        style = MaterialTheme.typography.bodySmall,
+                    OutlinedTextField(
+                        value = name, onValueChange = { name = it },
+                        label = { Text("Name") }, singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
                     )
                     Spacer(Modifier.height(10.dp))
                     OutlinedTextField(
-                        value = path, onValueChange = { path = it },
-                        label = { Text("Extension folder path") },
-                        placeholder = { Text("/sdcard/Download/my-extension") },
+                        value = pattern, onValueChange = { pattern = it },
+                        label = { Text("Match pattern") },
+                        placeholder = { Text("*://*.example.com/*") },
                         singleLine = true, modifier = Modifier.fillMaxWidth(),
+                    )
+                    Text(
+                        "* matches anything. Example: *://*.example.com/* " +
+                            "runs on every example.com page; *://*/* runs everywhere.",
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f),
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedTextField(
+                        value = code, onValueChange = { code = it },
+                        label = { Text("JavaScript code") },
+                        placeholder = { Text("document.body.style.background = '#e3f2fd';") },
+                        minLines = 6, modifier = Modifier.fillMaxWidth(),
                     )
                 }
             },
             confirmButton = {
                 Button(
-                    enabled = path.isNotBlank(),
+                    enabled = valid,
                     onClick = {
-                        viewModel.installUnpacked(path.trim())
-                        showInstall = false
+                        viewModel.addUserScript(name.trim(), pattern.trim(), code)
+                        viewModel.setStatus("Userscript added: ${name.trim()}")
+                        showAdd = false
                     },
-                ) { Text("Install") }
+                ) { Text("Add") }
             },
             dismissButton = {
-                TextButton(onClick = { showInstall = false }) { Text("Cancel") }
+                TextButton(onClick = { showAdd = false }) { Text("Cancel") }
             },
         )
     }
-}
 
-@Composable
-private fun CompatibilityBadge(compatibility: ExtensionCompatibility) {
-    when (compatibility) {
-        ExtensionCompatibility.FULL -> PillBadge("COMPATIBLE", Color(0xFF69F0AE))
-        ExtensionCompatibility.PARTIAL -> PillBadge("PARTIAL", Color(0xFFFFAB40))
-        ExtensionCompatibility.UNSUPPORTED ->
-            PillBadge("UNSUPPORTED APIs", MaterialTheme.colorScheme.error)
+    viewing?.let { script ->
+        AlertDialog(
+            onDismissRequest = { viewing = null },
+            title = { Text(script.name) },
+            text = {
+                Column {
+                    Text(
+                        "Matches: ${script.matchPattern}",
+                        fontSize = 12.sp, fontFamily = FontFamily.Monospace,
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        script.code.take(4000),
+                        fontSize = 12.sp, fontFamily = FontFamily.Monospace,
+                    )
+                    if (script.code.length > 4000) {
+                        Text(
+                            "… (${script.code.length - 4000} more characters)",
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f),
+                        )
+                    }
+                }
+            },
+            confirmButton = { Button(onClick = { viewing = null }) { Text("Close") } },
+        )
+    }
+
+    confirmRemove?.let { script ->
+        AlertDialog(
+            onDismissRequest = { confirmRemove = null },
+            title = { Text("Delete ${script.name}?") },
+            text = { Text("The userscript and its code will be removed from this profile.") },
+            confirmButton = {
+                Button(onClick = {
+                    viewModel.removeUserScript(script.id)
+                    confirmRemove = null
+                }) { Text("Delete") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmRemove = null }) { Text("Cancel") }
+            },
+        )
     }
 }

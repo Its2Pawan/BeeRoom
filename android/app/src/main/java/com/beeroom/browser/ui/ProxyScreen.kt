@@ -39,27 +39,28 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.beeroom.browser.core.ProxyProfileUi
 import com.beeroom.browser.core.ProxyProtocol
 import com.beeroom.browser.core.ProxyStatus
-import com.beeroom.browser.core.RustBridge
 
 /**
  * Proxy manager: profile list with protocol/host/port/status/latency,
- * enable toggle (single active profile), latency test with honest
- * failure when the core is unlinked, add/edit dialog, import/export.
- * Passwords go to the Rust core only and are never kept in UI state.
+ * enable toggle (single active profile; BrowserScreen applies it to the
+ * Light engine), real latency test via the ViewModel, add/edit dialog,
+ * paste-import of protocol://host:port lines and clipboard export.
+ * Proxy passwords are not stored in Light mode (username only).
  */
 @Composable
 fun ProxyScreen(state: AppState, viewModel: AppViewModel) {
     var editing by remember { mutableStateOf<ProxyProfileUi?>(null) }
     var showImport by remember { mutableStateOf(false) }
-    var exportText by remember { mutableStateOf<String?>(null) }
+    val clipboard = LocalClipboardManager.current
 
     Scaffold(
         floatingActionButton = {
@@ -94,11 +95,17 @@ fun ProxyScreen(state: AppState, viewModel: AppViewModel) {
                 }
                 OutlinedButton(
                     onClick = {
-                        exportText = RustBridge.proxyExport().getOrElse {
-                            // Local redacted export (no passwords, ever).
-                            state.proxies.joinToString("\n") {
-                                "${it.name} ${it.endpoint}"
-                            }.ifBlank { "No profiles to export." }
+                        if (state.proxies.isEmpty()) {
+                            viewModel.setStatus("No proxy profiles to export")
+                        } else {
+                            clipboard.setText(
+                                AnnotatedString(
+                                    state.proxies.joinToString("\n") { it.endpoint },
+                                ),
+                            )
+                            viewModel.setStatus(
+                                "Copied ${state.proxies.size} proxy lines to clipboard",
+                            )
                         }
                     },
                     modifier = Modifier.weight(1f),
@@ -119,7 +126,10 @@ fun ProxyScreen(state: AppState, viewModel: AppViewModel) {
                     items(state.proxies, key = { it.id }) { proxy ->
                         ProxyCard(
                             proxy = proxy,
-                            onEnabled = { viewModel.setProxyEnabled(proxy.id, it) },
+                            onEnabled = { enabled ->
+                                viewModel.setProxyEnabled(proxy.id, enabled)
+                                viewModel.updateSettings { it.copy(proxyEnabled = enabled) }
+                            },
                             onTest = { viewModel.testProxy(proxy.id) },
                             onEdit = { editing = proxy },
                             onDelete = { viewModel.removeProxy(proxy.id) },
@@ -150,8 +160,8 @@ fun ProxyScreen(state: AppState, viewModel: AppViewModel) {
             text = {
                 Column {
                     Text(
-                        "One per line: scheme://host:port or host:port. " +
-                            "Parsed and validated by the Rust core (proxy.rs import_list).",
+                        "One per line: protocol://host:port " +
+                            "(http, https, socks4, socks5) or host:port for SOCKS5.",
                         style = MaterialTheme.typography.bodySmall,
                     )
                     Spacer(Modifier.height(10.dp))
@@ -163,15 +173,28 @@ fun ProxyScreen(state: AppState, viewModel: AppViewModel) {
                 }
             },
             confirmButton = {
-                Button(onClick = {
-                    val result = RustBridge.proxyImport(text)
-                    viewModel.clearStatus()
-                    showImport = false
-                    if (result.isFailure) {
-                        // Surface honestly via a local note in the dialog result.
-                        exportText = "Import needs the Rust core: ${result.exceptionOrNull()?.message}"
-                    }
-                }) { Text("Import") }
+                Button(
+                    enabled = text.isNotBlank(),
+                    onClick = {
+                        var imported = 0
+                        var skipped = 0
+                        text.lines().map { it.trim() }.filter { it.isNotEmpty() }
+                            .forEach { line ->
+                                val parsed = parseProxyLine(line)
+                                if (parsed == null) {
+                                    skipped++
+                                } else {
+                                    viewModel.upsertProxy(parsed)
+                                    imported++
+                                }
+                            }
+                        viewModel.setStatus(
+                            "Imported $imported proxies" +
+                                if (skipped > 0) ", skipped $skipped invalid lines" else "",
+                        )
+                        showImport = false
+                    },
+                ) { Text("Import") }
             },
             dismissButton = {
                 TextButton(onClick = { showImport = false }) { Text("Cancel") }
@@ -179,16 +202,6 @@ fun ProxyScreen(state: AppState, viewModel: AppViewModel) {
         )
     }
 
-    exportText?.let { text ->
-        AlertDialog(
-            onDismissRequest = { exportText = null },
-            title = { Text("Proxy export (redacted)") },
-            text = { Text(text, fontSize = 13.sp) },
-            confirmButton = {
-                Button(onClick = { exportText = null }) { Text("Done") }
-            },
-        )
-    }
 }
 
 @Composable
@@ -257,7 +270,6 @@ private fun ProxyEditDialog(
     var host by remember { mutableStateOf(initial.host) }
     var port by remember { mutableStateOf(initial.port.toString()) }
     var username by remember { mutableStateOf(initial.username) }
-    var password by remember { mutableStateOf("") }
     val portInt = port.toIntOrNull()
     val valid = host.isNotBlank() && portInt != null && portInt in 1..65535
 
@@ -289,13 +301,11 @@ private fun ProxyEditDialog(
                 OutlinedTextField(username, { username = it },
                     label = { Text("Username (optional)") }, singleLine = true,
                     modifier = Modifier.fillMaxWidth())
-                Spacer(Modifier.height(10.dp))
-                OutlinedTextField(
-                    password, { password = it },
-                    label = { Text("Password (stored in core, never shown)") },
-                    singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
-                    modifier = Modifier.fillMaxWidth(),
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "Proxy passwords are not stored in Light mode.",
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f),
                 )
                 if (!valid && (host.isNotEmpty() || port.isNotEmpty())) {
                     Spacer(Modifier.height(8.dp))
@@ -323,5 +333,21 @@ private fun ProxyEditDialog(
             ) { Text("Save") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+/** Parse one import line: protocol://[user@]host:port or host:port (SOCKS5). */
+private fun parseProxyLine(line: String): ProxyProfileUi? {
+    val withScheme = if ("://" in line) line else "socks5://$line"
+    val uri = runCatching { java.net.URI(withScheme) }.getOrNull() ?: return null
+    val protocol = ProxyProtocol.entries.firstOrNull {
+        it.wire.equals(uri.scheme, ignoreCase = true)
+    } ?: return null
+    val host = uri.host?.takeIf { it.isNotBlank() } ?: return null
+    val port = uri.port.takeIf { it in 1..65535 } ?: return null
+    val username = uri.userInfo?.substringBefore(':') ?: ""
+    return ProxyProfileUi(
+        id = 0, name = host, protocol = protocol, host = host, port = port,
+        username = username,
     )
 }

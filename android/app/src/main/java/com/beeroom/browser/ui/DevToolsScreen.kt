@@ -15,21 +15,23 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -42,45 +44,63 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.beeroom.browser.core.ConsoleLevel
-import com.beeroom.browser.core.DomNode
-import com.beeroom.browser.core.SampleData
+import com.beeroom.browser.engine.ChromiumEngine
+import com.beeroom.browser.engine.LightEngine
 
 private enum class DevToolsTab(val label: String) {
-    CONSOLE("Console"), DOM("DOM"), NETWORK("Network"),
-    STORAGE("Storage"), DEVICE("Device"),
+    CONSOLE("Console"), DOM("DOM"), NETWORK("Network"), STORAGE("Storage"),
 }
 
 /**
- * DevTools UI: Console / DOM / Network / Storage / Device.
- * Data is the marked sample set until the engine exposes CDP
- * (localhost only, security.rs devtools_bind_allowed); the shapes here
- * match what the engine interface will stream.
+ * DevTools for the active tab, all real data:
+ * - Console: page console messages ([AppState.consoleLog]) + evaluate JS
+ *   in the page through [LightEngine.evaluateJs].
+ * - DOM: document.documentElement.outerHTML from the live page.
+ * - Network: requests the engine actually made ([AppState.networkRequests]).
+ * - Storage: localStorage/sessionStorage/cookies dump from the live page.
+ * With no Light engine (Chromium full mode not linked) a plain note is
+ * shown instead of any fabricated data.
  */
 @Composable
-fun DevToolsScreen(state: AppState, viewModel: AppViewModel) {
+fun DevToolsScreen(state: AppState, viewModel: AppViewModel, engine: ChromiumEngine?) {
     var tab by remember { mutableStateOf(DevToolsTab.CONSOLE) }
+    val light = engine as? LightEngine
+    val tabId = state.activeTabId
 
     Column(Modifier.fillMaxSize()) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column {
-                Text(
-                    state.activeTab?.url ?: "No active tab",
-                    fontSize = 12.sp, fontFamily = FontFamily.Monospace,
-                    color = MaterialTheme.colorScheme.primary, maxLines = 1,
-                )
-                Text(
-                    if (state.settings.devToolsEnabled) "CDP endpoint: localhost only"
-                    else "DevTools disabled in Settings → DevTools",
-                    fontSize = 11.sp,
-                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f),
-                )
-            }
-            SampleDataBadge(state.usingSampleData)
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+            Text(
+                state.activeTab?.url ?: "No active tab",
+                fontSize = 12.sp, fontFamily = FontFamily.Monospace,
+                color = MaterialTheme.colorScheme.primary, maxLines = 1,
+            )
+            Text(
+                when {
+                    !state.settings.devToolsEnabled ->
+                        "DevTools are off — enable them below or in Settings → DevTools"
+                    light == null ->
+                        "No Light engine: full Chromium DevTools need Chromium (full) mode (VPS build)"
+                    else -> "Inspecting the active tab in Light mode"
+                },
+                fontSize = 11.sp,
+                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f),
+            )
         }
+
+        if (!state.settings.devToolsEnabled) {
+            Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+                EmptyState(
+                    "DevTools disabled",
+                    "Turn DevTools on to inspect the active tab.",
+                )
+                Button(
+                    onClick = { viewModel.updateSettings { it.copy(devToolsEnabled = true) } },
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("Enable DevTools") }
+            }
+            return@Column
+        }
+
         TabRow(selectedTabIndex = tab.ordinal) {
             DevToolsTab.entries.forEach { entry ->
                 Tab(
@@ -91,24 +111,56 @@ fun DevToolsScreen(state: AppState, viewModel: AppViewModel) {
             }
         }
         when (tab) {
-            DevToolsTab.CONSOLE -> ConsolePane(state, viewModel)
-            DevToolsTab.DOM -> DomPane()
+            DevToolsTab.CONSOLE -> ConsolePane(state, viewModel, light, tabId)
+            DevToolsTab.DOM -> EvaluatePane(
+                light = light, tabId = tabId,
+                title = "Live DOM (outerHTML, first 20,000 characters)",
+                script = "(function(){return document.documentElement.outerHTML.slice(0,20000)})()",
+            )
             DevToolsTab.NETWORK -> NetworkPane(state, viewModel)
-            DevToolsTab.STORAGE -> StoragePane()
-            DevToolsTab.DEVICE -> DevicePane(state, viewModel)
+            DevToolsTab.STORAGE -> EvaluatePane(
+                light = light, tabId = tabId,
+                title = "localStorage, sessionStorage and cookies of the active page",
+                script = "(function(){function dump(s){var o={};for(var i=0;i<s.length;i++)" +
+                    "{var k=s.key(i);o[k]=String(s.getItem(k)).slice(0,500)}return o}" +
+                    "return JSON.stringify({localStorage:dump(localStorage)," +
+                    "sessionStorage:dump(sessionStorage),cookies:document.cookie},null,2)})()",
+            )
         }
     }
 }
 
 // ----------------------------------------------------------------- console
 @Composable
-private fun ConsolePane(state: AppState, viewModel: AppViewModel) {
+private fun ConsolePane(
+    state: AppState,
+    viewModel: AppViewModel,
+    light: LightEngine?,
+    tabId: Long,
+) {
     var filter by remember { mutableStateOf<ConsoleLevel?>(null) }
     var query by remember { mutableStateOf("") }
     var input by remember { mutableStateOf("") }
     val visible = state.consoleLog.filter {
         (filter == null || it.level == filter) &&
             (query.isBlank() || it.message.contains(query, true))
+    }
+
+    fun evaluate() {
+        val code = input.trim()
+        if (code.isEmpty()) return
+        input = ""
+        viewModel.addConsole(ConsoleLevel.LOG, "> $code")
+        if (light == null) {
+            viewModel.addConsole(
+                ConsoleLevel.WARN,
+                "Not evaluated: no Light engine (Chromium full mode needs the VPS build).",
+            )
+            return
+        }
+        light.evaluateJs(tabId, code) { result ->
+            viewModel.addConsole(ConsoleLevel.LOG, unquoteJsResult(result))
+        }
     }
 
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
@@ -124,8 +176,10 @@ private fun ConsolePane(state: AppState, viewModel: AppViewModel) {
             Modifier.horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            FilterChip(selected = filter == null, onClick = { filter = null },
-                label = { Text("All (${state.consoleLog.size})") })
+            FilterChip(
+                selected = filter == null, onClick = { filter = null },
+                label = { Text("All (${state.consoleLog.size})") },
+            )
             ConsoleLevel.entries.forEach { level ->
                 FilterChip(
                     selected = filter == level,
@@ -137,7 +191,12 @@ private fun ConsolePane(state: AppState, viewModel: AppViewModel) {
         Spacer(Modifier.height(10.dp))
         LazyColumn(Modifier.weight(1f)) {
             if (visible.isEmpty()) {
-                item { EmptyState("Console is empty", "Logs from the page will appear here.") }
+                item {
+                    EmptyState(
+                        "Console is empty",
+                        "Page console messages appear here. Evaluate JavaScript below.",
+                    )
+                }
             }
             items(visible, key = { it.id }) { entry ->
                 Row(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
@@ -156,89 +215,94 @@ private fun ConsolePane(state: AppState, viewModel: AppViewModel) {
                     Column(Modifier.weight(1f)) {
                         Text(entry.message, fontSize = 13.sp, fontFamily = FontFamily.Monospace)
                         if (entry.source.isNotBlank()) {
-                            Text(entry.source, fontSize = 10.sp,
-                                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.5f))
+                            Text(
+                                entry.source, fontSize = 10.sp,
+                                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.5f),
+                            )
                         }
                     }
                 }
             }
         }
-        OutlinedTextField(
-            value = input,
-            onValueChange = { input = it },
-            singleLine = true,
-            placeholder = { Text("> Evaluate JavaScript (needs engine link)") },
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-            keyboardActions = KeyboardActions(onDone = {
-                if (input.isNotBlank()) {
-                    viewModel.addConsole(ConsoleLevel.LOG, "> $input")
-                    viewModel.addConsole(
-                        ConsoleLevel.WARN,
-                        "Not evaluated: Chromium engine not linked yet.",
-                    )
-                    input = ""
-                }
-            }),
-            modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
-        )
+        Row(
+            Modifier.fillMaxWidth().padding(vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            OutlinedTextField(
+                value = input,
+                onValueChange = { input = it },
+                singleLine = true,
+                placeholder = { Text("> Evaluate JavaScript in the active tab") },
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { evaluate() }),
+                modifier = Modifier.weight(1f),
+            )
+            Spacer(Modifier.width(8.dp))
+            Button(onClick = { evaluate() }, enabled = input.isNotBlank()) {
+                Text("Run")
+            }
+        }
     }
 }
 
-// --------------------------------------------------------------------- DOM
+// ------------------------------------------------------- DOM / storage panes
 @Composable
-private fun DomPane() {
+private fun EvaluatePane(
+    light: LightEngine?,
+    tabId: Long,
+    title: String,
+    script: String,
+) {
+    var output by remember(tabId, script) { mutableStateOf<String?>(null) }
+    var loading by remember(tabId, script) { mutableStateOf(false) }
+
+    fun refresh() {
+        if (light == null) return
+        loading = true
+        light.evaluateJs(tabId, script) { result ->
+            output = if (result == null) "" else unquoteJsResult(result)
+            loading = false
+        }
+    }
+    LaunchedEffect(tabId, script, light) { refresh() }
+
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         Spacer(Modifier.height(10.dp))
-        Text(
-            "Sample tree — real DOM streams from the engine via CDP DOM.getDocument.",
-            fontSize = 11.sp,
-            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f),
-        )
-        Spacer(Modifier.height(10.dp))
-        LazyColumn(Modifier.fillMaxSize()) {
-            item { DomNodeRow(SampleData.domTree, depth = 0) }
-        }
-    }
-}
-
-@Composable
-private fun DomNodeRow(node: DomNode, depth: Int) {
-    var expanded by remember(node) { mutableStateOf(depth < 2) }
-    Column(Modifier.padding(start = (depth * 18).dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            if (node.children.isNotEmpty()) {
-                IconButton(onClick = { expanded = !expanded }) {
-                    Icon(
-                        if (expanded) Icons.Filled.KeyboardArrowDown
-                        else Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                        contentDescription = if (expanded) "Collapse" else "Expand",
-                    )
-                }
-            } else {
-                Spacer(Modifier.width(48.dp))
-            }
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Text(
-                buildString {
-                    append("<${node.tag}")
-                    if (node.attributes.isNotBlank()) append(" ${node.attributes}")
-                    append(">")
-                    if (node.text.isNotBlank()) append(" ${node.text}")
-                    if (node.children.isEmpty()) append(" </${node.tag}>")
-                },
-                fontSize = 13.sp, fontFamily = FontFamily.Monospace,
-                color = MaterialTheme.colorScheme.primary,
+                title, fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.65f),
+                modifier = Modifier.weight(1f),
             )
-        }
-        if (expanded) {
-            node.children.forEach { child -> DomNodeRow(child, depth + 1) }
-            if (node.children.isNotEmpty()) {
-                Text(
-                    "</${node.tag}>",
-                    fontSize = 13.sp, fontFamily = FontFamily.Monospace,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(start = 48.dp),
-                )
+            OutlinedButton(onClick = { refresh() }, enabled = light != null && !loading) {
+                Icon(Icons.Filled.Refresh, contentDescription = null)
+                Spacer(Modifier.width(6.dp))
+                Text(if (loading) "Loading…" else "Refresh")
             }
+        }
+        Spacer(Modifier.height(10.dp))
+        when {
+            light == null -> EmptyState(
+                "No Light engine",
+                "This needs the Light engine, or Chromium (full) mode from the VPS build.",
+            )
+            output == null -> EmptyState("Loading…", "Reading from the active page.")
+            output.isNullOrBlank() || output == "null" -> EmptyState(
+                "Nothing here",
+                "The active page returned no data (open a web page first).",
+            )
+            else -> Text(
+                output!!.take(20_000),
+                fontSize = 12.sp, fontFamily = FontFamily.Monospace,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .horizontalScroll(rememberScrollState()),
+            )
         }
     }
 }
@@ -247,21 +311,21 @@ private fun DomNodeRow(node: DomNode, depth: Int) {
 @Composable
 private fun NetworkPane(state: AppState, viewModel: AppViewModel) {
     var query by remember { mutableStateOf("") }
-    val requests = SampleData.networkRequests.filter {
+    val requests = state.networkRequests.filter {
         query.isBlank() || it.url.contains(query, true) || it.type.contains(query, true)
     }
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         Spacer(Modifier.height(10.dp))
-        SearchField(query, { query = it }, "Filter requests")
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            SearchField(query, { query = it }, "Filter requests", Modifier.weight(1f))
+            IconButton(
+                onClick = { viewModel.clearNetworkRequests() },
+                enabled = state.networkRequests.isNotEmpty(),
+            ) {
+                Icon(Icons.Filled.Delete, contentDescription = "Clear network log")
+            }
+        }
         Spacer(Modifier.height(10.dp))
-        SettingSelector(
-            title = "Throttling",
-            options = listOf("No throttling", "Fast 4G", "Slow 4G", "3G", "Offline"),
-            selected = state.settings.networkThrottling,
-            label = { it },
-            onSelect = { v -> viewModel.updateSettings { it.copy(networkThrottling = v) } },
-        )
-        // Header row
         Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
             Text("METHOD", fontSize = 10.sp, fontWeight = FontWeight.Bold,
                 modifier = Modifier.width(56.dp))
@@ -274,140 +338,65 @@ private fun NetworkPane(state: AppState, viewModel: AppViewModel) {
             Text("TIME", fontSize = 10.sp, fontWeight = FontWeight.Bold,
                 modifier = Modifier.width(56.dp))
         }
-        LazyColumn(Modifier.fillMaxSize()) {
-            items(requests, key = { it.id }) { req ->
-                Row(
-                    Modifier.fillMaxWidth().padding(vertical = 7.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(req.method, fontSize = 12.sp, fontFamily = FontFamily.Monospace,
-                        modifier = Modifier.width(56.dp))
-                    Text(
-                        "${req.status}", fontSize = 12.sp, fontFamily = FontFamily.Monospace,
-                        color = when {
-                            req.status >= 400 -> MaterialTheme.colorScheme.error
-                            req.status >= 300 -> Color(0xFFFFAB40)
-                            else -> Color(0xFF69F0AE)
-                        },
-                        modifier = Modifier.width(56.dp),
-                    )
-                    Column(Modifier.weight(1f)) {
-                        Text(req.url, fontSize = 12.sp, maxLines = 1,
-                            fontFamily = FontFamily.Monospace)
-                        Text(req.type, fontSize = 10.sp,
-                            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.55f))
-                    }
-                    Text(formatBytes(req.sizeBytes), fontSize = 12.sp,
-                        modifier = Modifier.width(64.dp))
-                    Text("${req.durationMs} ms", fontSize = 12.sp,
-                        modifier = Modifier.width(56.dp))
-                }
-            }
-            item {
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    "${requests.size} requests · ${formatBytes(requests.sumOf { it.sizeBytes })} transferred (sample)",
-                    fontSize = 11.sp,
-                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f),
-                )
-                Spacer(Modifier.height(16.dp))
-            }
-        }
-    }
-}
-
-// ----------------------------------------------------------------- storage
-@Composable
-private fun StoragePane() {
-    val expanded = remember { mutableStateListOf<String>() }
-    LazyColumn(
-        Modifier.fillMaxSize().padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        item { Spacer(Modifier.height(4.dp)) }
-        items(SampleData.storageSections, key = { it.title }) { section ->
-            val isOpen = section.title in expanded
-            GlassCard(Modifier.fillMaxWidth()) {
-                ClickableRow(
-                    title = section.title,
-                    subtitle = "${section.entries.size} entries",
-                    onClick = {
-                        if (isOpen) expanded.remove(section.title)
-                        else expanded.add(section.title)
-                    },
-                    trailing = {
-                        Icon(
-                            if (isOpen) Icons.Filled.KeyboardArrowDown
-                            else Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                            contentDescription = null,
+        if (requests.isEmpty()) {
+            EmptyState(
+                if (state.networkRequests.isEmpty()) "No requests yet" else "No matches",
+                if (state.networkRequests.isEmpty())
+                    "Requests the active page makes will appear here."
+                else "Nothing matches your filter.",
+            )
+        } else {
+            LazyColumn(Modifier.fillMaxSize()) {
+                items(requests, key = { it.id }) { req ->
+                    Row(
+                        Modifier.fillMaxWidth().padding(vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(req.method, fontSize = 12.sp, fontFamily = FontFamily.Monospace,
+                            modifier = Modifier.width(56.dp))
+                        Text(
+                            "${req.status}", fontSize = 12.sp, fontFamily = FontFamily.Monospace,
+                            color = when {
+                                req.status >= 400 -> MaterialTheme.colorScheme.error
+                                req.status >= 300 -> Color(0xFFFFAB40)
+                                req.status == 0 -> MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
+                                else -> Color(0xFF69F0AE)
+                            },
+                            modifier = Modifier.width(56.dp),
                         )
-                    },
-                )
-                if (isOpen) {
-                    section.entries.forEach { (key, value) ->
-                        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                            Text(key, fontSize = 12.sp, fontFamily = FontFamily.Monospace,
-                                fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                            Text(value, fontSize = 12.sp, fontFamily = FontFamily.Monospace,
-                                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
-                                modifier = Modifier.weight(1.4f))
+                        Column(Modifier.weight(1f)) {
+                            Text(req.url, fontSize = 12.sp, maxLines = 1,
+                                fontFamily = FontFamily.Monospace)
+                            Text(req.type, fontSize = 10.sp,
+                                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.55f))
                         }
+                        Text(formatBytes(req.sizeBytes), fontSize = 12.sp,
+                            modifier = Modifier.width(64.dp))
+                        Text("${req.durationMs} ms", fontSize = 12.sp,
+                            modifier = Modifier.width(56.dp))
                     }
+                }
+                item {
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        "${requests.size} requests · " +
+                            "${formatBytes(requests.sumOf { it.sizeBytes })} transferred",
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f),
+                    )
+                    Spacer(Modifier.height(16.dp))
                 }
             }
         }
-        item { Spacer(Modifier.height(16.dp)) }
     }
 }
 
-// ------------------------------------------------------------------ device
-@Composable
-private fun DevicePane(state: AppState, viewModel: AppViewModel) {
-    var width by remember { mutableStateOf("412") }
-    var height by remember { mutableStateOf("915") }
-    var dpr by remember { mutableStateOf("2.625") }
-    var touch by remember { mutableStateOf(true) }
-
-    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-        Spacer(Modifier.height(10.dp))
-        SectionHeader("Viewport emulation", "Applies when the engine is linked")
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            OutlinedTextField(width, { width = it.filter { c -> c.isDigit() } },
-                label = { Text("Width (dp)") }, singleLine = true,
-                modifier = Modifier.weight(1f))
-            OutlinedTextField(height, { height = it.filter { c -> c.isDigit() } },
-                label = { Text("Height (dp)") }, singleLine = true,
-                modifier = Modifier.weight(1f))
-            OutlinedTextField(dpr, { dpr = it },
-                label = { Text("DPR") }, singleLine = true,
-                modifier = Modifier.weight(1f))
-        }
-        SettingToggle("Touch emulation", null, touch) { touch = it }
-        SettingToggle(
-            "Desktop mode (active tab)",
-            "Sends a desktop user agent and wide viewport",
-            state.settings.desktopModeDefault,
-        ) { v -> viewModel.updateSettings { it.copy(desktopModeDefault = v) } }
-        SectionHeader("Presets")
-        SettingSelector(
-            title = "Device preset",
-            options = listOf("This device", "Pixel 8", "Galaxy S24", "iPhone 15", "Desktop 1440p"),
-            selected = "This device",
-            label = { it },
-            onSelect = { preset ->
-                when (preset) {
-                    "Pixel 8" -> { width = "412"; height = "915"; dpr = "2.625" }
-                    "Galaxy S24" -> { width = "360"; height = "780"; dpr = "3.0" }
-                    "iPhone 15" -> { width = "393"; height = "852"; dpr = "3.0" }
-                    "Desktop 1440p" -> { width = "2560"; height = "1440"; dpr = "1.0" }
-                    else -> { width = "412"; height = "915"; dpr = "2.625" }
-                }
-            },
-        )
-        Text(
-            "Current: ${width}×${height} @${dpr}x${if (touch) ", touch" else ""}",
-            fontSize = 12.sp, fontFamily = FontFamily.Monospace,
-            color = MaterialTheme.colorScheme.primary,
-        )
-    }
+/** WebView returns JSON-encoded results; unwrap strings for display. */
+private fun unquoteJsResult(result: String?): String = when {
+    result == null -> "(no live page for the active tab — open a web page first)"
+    result == "null" -> "undefined"
+    result.length >= 2 && result.startsWith("\"") && result.endsWith("\"") ->
+        runCatching { org.json.JSONArray("[$result]").optString(0, result) }
+            .getOrDefault(result)
+    else -> result
 }

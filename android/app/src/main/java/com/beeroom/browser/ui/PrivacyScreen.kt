@@ -12,6 +12,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
@@ -28,12 +29,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.beeroom.browser.core.ClearRange
-import com.beeroom.browser.core.RustBridge
+import com.beeroom.browser.core.SitePermission
 import com.beeroom.browser.core.TrackingProtection
 
 /**
- * Privacy center: tracking-protection level, cookie controls, clear-data
- * with time ranges (privacy.rs ClearDataPlan), and per-site permissions.
+ * Privacy center: tracking-protection level, cookie controls, real
+ * clear-data (ViewModel.clearBrowsingData: history and/or cookies+cache
+ * in the Light engine), and per-site permissions built from the hosts
+ * in your history, persisted via updateSitePermission.
  */
 @Composable
 fun PrivacyScreen(state: AppState, viewModel: AppViewModel) {
@@ -50,13 +53,12 @@ fun PrivacyScreen(state: AppState, viewModel: AppViewModel) {
             Spacer(Modifier.height(6.dp))
             Text(
                 "BeeRoom has no account and no sync server. History, bookmarks " +
-                    "and settings live in the local Rust-owned store; private tabs " +
-                    "never write to it.",
+                    "and settings live in local storage on this device; private " +
+                    "tabs never write to it.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
             )
             Spacer(Modifier.height(8.dp))
-            SampleDataBadge(state.usingSampleData)
         }
 
         SectionHeader("Tracking protection")
@@ -67,7 +69,6 @@ fun PrivacyScreen(state: AppState, viewModel: AppViewModel) {
             label = { it.name.lowercase().replaceFirstChar { c -> c.uppercase() } },
             onSelect = { level ->
                 viewModel.updateSettings { it.copy(trackingProtection = level) }
-                RustBridge.trackingProtectionSet(level)
             },
         )
         Text(
@@ -96,42 +97,60 @@ fun PrivacyScreen(state: AppState, viewModel: AppViewModel) {
             s.privateByDefault) { v -> viewModel.updateSettings { it.copy(privateByDefault = v) } }
 
         SectionHeader("Clear browsing data")
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(
+                onClick = { viewModel.clearBrowsingData(history = true, cookiesCache = false) },
+                modifier = Modifier.weight(1f),
+            ) { Text("Clear history") }
+            OutlinedButton(
+                onClick = { viewModel.clearBrowsingData(history = false, cookiesCache = true) },
+                modifier = Modifier.weight(1f),
+            ) { Text("Clear cookies & cache") }
+        }
+        Spacer(Modifier.height(8.dp))
         Button(onClick = { showClear = true }, modifier = Modifier.fillMaxWidth()) {
             Text("Choose what to clear…")
         }
+        Text(
+            "${state.history.size} history entries on this device.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f),
+        )
 
-        SectionHeader("Site permissions", "Per-origin camera, mic, location and more")
-        if (state.sitePermissions.isEmpty()) {
-            Text("No site has been granted anything.",
+        SectionHeader("Site permissions", "Sites from your history — toggles are saved")
+        // Saved permissions win; every other visited host gets defaults so
+        // its toggles can be set (and persisted) right away.
+        val savedByOrigin = state.sitePermissions.associateBy { it.origin }
+        val permissionRows = (
+            state.sitePermissions.map { it.origin } +
+                state.history.map { hostOf(it.url) }.filter { it.isNotBlank() }
+            ).distinct().take(50)
+            .map { origin -> savedByOrigin[origin] ?: SitePermission(origin = origin) }
+        if (permissionRows.isEmpty()) {
+            Text("Visit a site and it will appear here for per-site permissions.",
                 color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.65f))
         } else {
-            state.sitePermissions.forEach { perm ->
+            permissionRows.forEach { perm ->
                 GlassCard(Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
                     Text(perm.origin, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                     Spacer(Modifier.height(4.dp))
                     PermissionToggle("Camera", perm.camera) { v ->
                         viewModel.updateSitePermission(perm.copy(camera = v))
-                        RustBridge.sitePermissionSet(perm.origin, "camera", v)
                     }
                     PermissionToggle("Microphone", perm.microphone) { v ->
                         viewModel.updateSitePermission(perm.copy(microphone = v))
-                        RustBridge.sitePermissionSet(perm.origin, "microphone", v)
                     }
                     PermissionToggle("Location", perm.location) { v ->
                         viewModel.updateSitePermission(perm.copy(location = v))
-                        RustBridge.sitePermissionSet(perm.origin, "location", v)
                     }
                     PermissionToggle("Notifications", perm.notifications) { v ->
                         viewModel.updateSitePermission(perm.copy(notifications = v))
-                        RustBridge.sitePermissionSet(perm.origin, "notifications", v)
                     }
                     PermissionToggle("JavaScript", perm.javascript) { v ->
                         viewModel.updateSitePermission(perm.copy(javascript = v))
-                        RustBridge.sitePermissionSet(perm.origin, "javascript", v)
                     }
                     PermissionToggle("Cookies", perm.cookies) { v ->
                         viewModel.updateSitePermission(perm.copy(cookies = v))
-                        RustBridge.sitePermissionSet(perm.origin, "cookies", v)
                     }
                 }
             }
@@ -143,18 +162,27 @@ fun PrivacyScreen(state: AppState, viewModel: AppViewModel) {
         ClearDataDialog(
             onDismiss = { showClear = false },
             onClear = { range, history, cookies, cache, downloads ->
-                val plan = """{"range":"${range.name}","history":$history,""" +
-                    """"cookies":$cookies,"cache":$cache,"downloads":$downloads}"""
-                if (history) viewModel.clearHistory(range)
-                viewModel.clearSiteData(
-                    plan,
-                    listOfNotNull(
+                val cookiesCache = cookies || cache
+                when {
+                    history && range == ClearRange.ALL_TIME ->
+                        viewModel.clearBrowsingData(history = true, cookiesCache = cookiesCache)
+                    else -> {
+                        if (history) viewModel.clearHistory(range)
+                        if (cookiesCache) {
+                            viewModel.clearBrowsingData(history = false, cookiesCache = true)
+                        }
+                    }
+                }
+                if (downloads) {
+                    state.downloads.forEach { viewModel.removeDownload(it.id) }
+                }
+                viewModel.setStatus(
+                    "Cleared: " + listOfNotNull(
                         if (history) "history" else null,
                         if (cookies) "cookies" else null,
                         if (cache) "cache" else null,
                         if (downloads) "download list" else null,
-                    ).joinToString(", ").ifBlank { "nothing" } +
-                        " (${range.label})",
+                    ).joinToString(", ").ifBlank { "nothing" } + " (${range.label})",
                 )
                 showClear = false
             },

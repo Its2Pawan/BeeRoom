@@ -12,11 +12,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -24,9 +27,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
-import com.beeroom.browser.core.RustBridge
 import com.beeroom.browser.core.EngineMode
+import com.beeroom.browser.core.SettingsState
+import com.beeroom.browser.core.ThemeMode
+import com.beeroom.browser.core.ThemeSettings
 import com.beeroom.browser.core.SearchEngine
 import com.beeroom.browser.core.ToolbarPlacement
 import com.beeroom.browser.core.TrackingProtection
@@ -38,8 +46,8 @@ enum class SettingsCategory(val label: String, val subtitle: String) {
     SEARCH("Search", "Default engine and suggestions"),
     PRIVACY("Privacy", "Tracking protection, cookies, clear data"),
     SECURITY("Security", "HTTPS-only, safe browsing, mixed content"),
-    EXTENSIONS("Extensions", "Runtime, developer mode, updates"),
-    DEVTOOLS("DevTools", "Console, inspector, network tools"),
+    EXTENSIONS("Extensions (userscripts)", "Userscripts in Light mode"),
+    DEVTOOLS("DevTools", "Console, DOM, network, storage"),
     PROXY("Proxy", "Profiles, DNS, bypass rules"),
     DOWNLOADS("Downloads", "Location, parallel limit, Wi-Fi only"),
     ADVANCED("Advanced", "JavaScript, WebGL, user agent, preload"),
@@ -55,7 +63,6 @@ fun SettingsScreen(state: AppState, viewModel: AppViewModel) {
             .padding(horizontal = 16.dp),
     ) {
         Spacer(Modifier.height(8.dp))
-        SampleDataBadge(state.usingSampleData)
         SectionHeader("Power tools")
         ClickableRow("Theme editor", "Accent, glass, wallpaper, live preview",
             onClick = { viewModel.navigate(Screen.ThemeEditor) }) {
@@ -65,11 +72,11 @@ fun SettingsScreen(state: AppState, viewModel: AppViewModel) {
             onClick = { viewModel.navigate(Screen.Proxy) }) {
             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
         }
-        ClickableRow("Extension manager", "Enable, permissions, unpacked installs",
+        ClickableRow("Extensions (userscripts)", "Add, enable and remove userscripts",
             onClick = { viewModel.navigate(Screen.Extensions) }) {
             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
         }
-        ClickableRow("DevTools", "Console, DOM, network, storage, device",
+        ClickableRow("DevTools", "Console, DOM, network, storage",
             onClick = { viewModel.navigate(Screen.DevTools) }) {
             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
         }
@@ -77,7 +84,7 @@ fun SettingsScreen(state: AppState, viewModel: AppViewModel) {
             onClick = { viewModel.navigate(Screen.Privacy) }) {
             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
         }
-        ClickableRow("Downloads", "Progress, pause, resume",
+        ClickableRow("Downloads", "Progress, open, cancel, delete",
             onClick = { viewModel.navigate(Screen.Downloads) }) {
             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
         }
@@ -182,6 +189,31 @@ fun SettingsDetailScreen(
                     s.closeTabsOnExit) { v -> update { it.copy(closeTabsOnExit = v) } }
                 SettingToggle("Private by default", "New tabs open private",
                     s.privateByDefault) { v -> update { it.copy(privateByDefault = v) } }
+                SectionHeader("Homepage")
+                var homepage by remember(s.homepage) { mutableStateOf(s.homepage) }
+                OutlinedTextField(
+                    value = homepage, onValueChange = { homepage = it },
+                    label = { Text("Homepage URL (blank = start page)") },
+                    placeholder = { Text("https://example.com") },
+                    singleLine = true, modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = {
+                        update { it.copy(homepage = homepage.trim()) }
+                        viewModel.setStatus("Homepage saved")
+                    }) { Text("Save homepage") }
+                    if (s.homepage.isNotBlank()) {
+                        OutlinedButton(onClick = { viewModel.openUrl(s.homepage) }) {
+                            Text("Open homepage")
+                        }
+                    }
+                }
+                SectionHeader("Web content")
+                SettingToggle("JavaScript enabled", "Applies to pages in Light mode",
+                    s.javascriptEnabled) { v -> update { it.copy(javascriptEnabled = v) } }
+                SettingToggle("Block third-party cookies", "First-party cookies still work",
+                    s.blockThirdPartyCookies) { v -> update { it.copy(blockThirdPartyCookies = v) } }
             }
 
             SettingsCategory.SEARCH -> {
@@ -272,38 +304,37 @@ fun SettingsDetailScreen(
                     s.blockMixedContent) { v -> update { it.copy(blockMixedContent = v) } }
                 SectionHeader("Certificates")
                 Text(
-                    "Certificate viewer and per-site exceptions arrive with the " +
-                        "Chromium engine link; nothing is faked here.",
+                    "In Light mode certificates are verified by the Android " +
+                        "WebView engine; invalid certificates block the page.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.65f),
                 )
             }
 
             SettingsCategory.EXTENSIONS -> {
-                SettingToggle("Extensions enabled", "Master switch for the runtime",
+                SettingToggle("Userscripts enabled", "Master switch for all userscripts",
                     s.extensionsEnabled) { v -> update { it.copy(extensionsEnabled = v) } }
-                SettingToggle("Developer mode", "Allow installing unpacked extensions",
-                    s.extensionDevMode) { v -> update { it.copy(extensionDevMode = v) } }
-                SettingToggle("Auto-update extensions", null,
-                    s.autoUpdateExtensions) { v -> update { it.copy(autoUpdateExtensions = v) } }
+                Text(
+                    "Light mode runs userscripts (name + match pattern + JS). " +
+                        "Full Chromium extensions need Chromium (full) mode, " +
+                        "built on the VPS — they cannot run in Light mode.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.65f),
+                )
                 Spacer(Modifier.height(12.dp))
                 Button(onClick = { viewModel.navigate(Screen.Extensions) },
-                    modifier = Modifier.fillMaxWidth()) { Text("Manage extensions") }
+                    modifier = Modifier.fillMaxWidth()) { Text("Manage userscripts") }
             }
 
             SettingsCategory.DEVTOOLS -> {
-                SettingToggle("DevTools enabled", "Console, DOM, network inspection",
+                SettingToggle("DevTools enabled", "Console, DOM, network and storage inspection",
                     s.devToolsEnabled) { v -> update { it.copy(devToolsEnabled = v) } }
-                SettingToggle("Localhost only", "CDP endpoint never leaves the device",
-                    s.devToolsLocalhostOnly) { v -> update { it.copy(devToolsLocalhostOnly = v) } }
-                SettingToggle("Persist console log", "Keep log across navigations",
-                    s.consolePersistLog) { v -> update { it.copy(consolePersistLog = v) } }
-                SettingSelector(
-                    title = "Network throttling",
-                    options = listOf("No throttling", "Fast 4G", "Slow 4G", "3G", "Offline"),
-                    selected = s.networkThrottling,
-                    label = { it },
-                    onSelect = { v -> update { it.copy(networkThrottling = v) } },
+                Text(
+                    "In Light mode DevTools inspect the active tab through the " +
+                        "WebView engine: evaluate JS, read the DOM and storage, " +
+                        "and list the requests the page made.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.65f),
                 )
                 Spacer(Modifier.height(12.dp))
                 Button(onClick = { viewModel.navigate(Screen.DevTools) },
@@ -379,8 +410,8 @@ fun SettingsDetailScreen(
                     style = MaterialTheme.typography.bodyMedium)
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "Exact per-origin storage accounting comes from the engine " +
-                        "(DevTools → Storage). Clearing is in the privacy center.",
+                    "Per-site storage for the active tab is in DevTools → Storage. " +
+                        "Clearing cookies and cache is in the privacy center.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.65f),
                 )
@@ -390,18 +421,52 @@ fun SettingsDetailScreen(
             }
 
             SettingsCategory.ABOUT -> {
+                val context = LocalContext.current
+                val clipboard = LocalClipboardManager.current
+                var showImport by remember { mutableStateOf(false) }
+                var showReset by remember { mutableStateOf(false) }
+                val version = remember {
+                    runCatching {
+                        val info = context.packageManager.getPackageInfo(context.packageName, 0)
+                        "${info.versionName} (${info.versionCode})"
+                    }.getOrDefault("unknown")
+                }
                 SectionHeader("BeeRoom")
-                Text("Version 0.1.0 (scaffold)", style = MaterialTheme.typography.bodyLarge)
+                Text("Version $version", style = MaterialTheme.typography.bodyLarge)
                 Spacer(Modifier.height(8.dp))
-                ClickableRow("Rust core",
-                    if (RustBridge.isAvailable) "Linked" else "Not linked — build with scripts/build-rust.sh",
-                    onClick = {})
-                ClickableRow("Chromium engine",
-                    "Not linked — build with scripts/build-chromium.sh (no WebView fallback)",
-                    onClick = {})
-                ClickableRow("Data shown",
-                    if (state.usingSampleData) "Marked sample data" else "Live core data",
-                    onClick = {})
+                Text("Engine: ${s.engineMode.label}", style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    s.engineMode.description,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.65f),
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "On this device: ${state.bookmarks.size} bookmarks · " +
+                        "${state.history.size} history entries · " +
+                        "${state.downloads.size} downloads · " +
+                        "${state.userscripts.size} userscripts",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                SectionHeader("Backup settings")
+                Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = {
+                            clipboard.setText(AnnotatedString(exportSettingsJson(state)))
+                            viewModel.setStatus("Settings JSON copied to clipboard")
+                        },
+                        modifier = Modifier.weight(1f),
+                    ) { Text("Export (copy JSON)") }
+                    OutlinedButton(
+                        onClick = { showImport = true },
+                        modifier = Modifier.weight(1f),
+                    ) { Text("Import (paste JSON)") }
+                }
+                Spacer(Modifier.height(10.dp))
+                OutlinedButton(
+                    onClick = { showReset = true },
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("Reset settings & theme to defaults") }
                 SectionHeader("Licenses")
                 Text(
                     "BeeRoom is open source. Chromium and Rust dependency licenses " +
@@ -409,8 +474,205 @@ fun SettingsDetailScreen(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.65f),
                 )
+                if (showImport) {
+                    var text by remember { mutableStateOf("") }
+                    AlertDialog(
+                        onDismissRequest = { showImport = false },
+                        title = { Text("Import settings") },
+                        text = {
+                            Column {
+                                Text(
+                                    "Paste settings JSON exported from BeeRoom. " +
+                                        "Unknown fields are ignored.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                                Spacer(Modifier.height(10.dp))
+                                OutlinedTextField(
+                                    value = text, onValueChange = { text = it },
+                                    placeholder = { Text("{\"homepage\":\"https://…\"}") },
+                                    minLines = 5, modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+                        },
+                        confirmButton = {
+                            Button(
+                                enabled = text.isNotBlank(),
+                                onClick = {
+                                    val ok = importSettingsJson(text, viewModel)
+                                    viewModel.setStatus(
+                                        if (ok) "Settings imported"
+                                        else "Import failed: not valid BeeRoom settings JSON",
+                                    )
+                                    if (ok) showImport = false
+                                },
+                            ) { Text("Import") }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { showImport = false }) { Text("Cancel") }
+                        },
+                    )
+                }
+                if (showReset) {
+                    AlertDialog(
+                        onDismissRequest = { showReset = false },
+                        title = { Text("Reset to defaults?") },
+                        text = {
+                            Text(
+                                "Settings and theme return to defaults. Bookmarks, " +
+                                    "history, downloads and userscripts are kept.",
+                            )
+                        },
+                        confirmButton = {
+                            Button(onClick = {
+                                viewModel.updateSettings { SettingsState() }
+                                viewModel.updateTheme { ThemeSettings() }
+                                viewModel.setStatus("Settings and theme reset to defaults")
+                                showReset = false
+                            }) { Text("Reset") }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { showReset = false }) { Text("Cancel") }
+                        },
+                    )
+                }
             }
         }
         Spacer(Modifier.height(28.dp))
     }
+}
+
+/** Settings + theme as JSON for clipboard export (real, re-importable). */
+private fun exportSettingsJson(state: AppState): String {
+    val s = state.settings
+    val t = state.theme
+    return org.json.JSONObject().apply {
+        put("app", "BeeRoom")
+        put("toolbarPlacement", s.toolbarPlacement.name)
+        put("showStartClock", s.showStartClock)
+        put("compactTabs", s.compactTabs)
+        put("fontScale", s.fontScale.toDouble())
+        put("engineMode", s.engineMode.name)
+        put("homepage", s.homepage)
+        put("restoreSession", s.restoreSession)
+        put("openLinksInNewTab", s.openLinksInNewTab)
+        put("desktopModeDefault", s.desktopModeDefault)
+        put("pullToRefresh", s.pullToRefresh)
+        put("closeTabsOnExit", s.closeTabsOnExit)
+        put("searchEngine", s.searchEngine.name)
+        put("customSearchTemplate", s.customSearchTemplate)
+        put("searxngInstance", s.searxngInstance)
+        put("searchSuggestions", s.searchSuggestions)
+        put("showRecentSearches", s.showRecentSearches)
+        put("trackingProtection", s.trackingProtection.name)
+        put("blockThirdPartyCookies", s.blockThirdPartyCookies)
+        put("sendDoNotTrack", s.sendDoNotTrack)
+        put("clearOnExit", s.clearOnExit)
+        put("privateByDefault", s.privateByDefault)
+        put("httpsOnly", s.httpsOnly)
+        put("safeBrowsing", s.safeBrowsing)
+        put("warnOnInsecureForms", s.warnOnInsecureForms)
+        put("blockMixedContent", s.blockMixedContent)
+        put("extensionsEnabled", s.extensionsEnabled)
+        put("devToolsEnabled", s.devToolsEnabled)
+        put("proxyEnabled", s.proxyEnabled)
+        put("proxyDnsThroughProxy", s.proxyDnsThroughProxy)
+        put("proxyBypassLocal", s.proxyBypassLocal)
+        put("askDownloadLocation", s.askDownloadLocation)
+        put("downloadWifiOnly", s.downloadWifiOnly)
+        put("maxParallelDownloads", s.maxParallelDownloads)
+        put("hardwareAcceleration", s.hardwareAcceleration)
+        put("preloadPages", s.preloadPages)
+        put("javascriptEnabled", s.javascriptEnabled)
+        put("webGlEnabled", s.webGlEnabled)
+        put("userAgentOverride", s.userAgentOverride)
+        put("cacheLimitMb", s.cacheLimitMb)
+        put("historyRetentionDays", s.historyRetentionDays)
+        put("theme", org.json.JSONObject().apply {
+            put("mode", t.mode.name)
+            put("amoled", t.amoled)
+            put("accentArgb", t.accentArgb)
+            put("glassBlurDp", t.glassBlurDp.toDouble())
+            put("glassTransparency", t.glassTransparency.toDouble())
+            put("cornerRadiusDp", t.cornerRadiusDp.toDouble())
+            put("wallpaperPreset", t.wallpaperPreset)
+            put("toolbarPlacement", t.toolbarPlacement.name)
+            put("dynamicColor", t.dynamicColor)
+        })
+    }.toString(2)
+}
+
+/** Apply exported JSON; returns false when it is not a JSON object. */
+private fun importSettingsJson(text: String, viewModel: AppViewModel): Boolean {
+    val root = runCatching { org.json.JSONObject(text.trim()) }.getOrNull() ?: return false
+    fun bool(key: String, current: Boolean) = if (root.has(key)) root.optBoolean(key, current) else current
+    fun str(key: String, current: String) = if (root.has(key)) root.optString(key, current) else current
+    fun int(key: String, current: Int) = if (root.has(key)) root.optInt(key, current) else current
+    fun float(key: String, current: Float) =
+        if (root.has(key)) root.optDouble(key, current.toDouble()).toFloat() else current
+    fun <E : Enum<E>> enum(key: String, current: E): E =
+        current.javaClass.enumConstants?.firstOrNull { it.name == root.optString(key) }
+            ?: current
+
+    viewModel.updateSettings { s ->
+        s.copy(
+            toolbarPlacement = enum("toolbarPlacement", s.toolbarPlacement),
+            showStartClock = bool("showStartClock", s.showStartClock),
+            compactTabs = bool("compactTabs", s.compactTabs),
+            fontScale = float("fontScale", s.fontScale).coerceIn(0.8f, 1.4f),
+            engineMode = enum("engineMode", s.engineMode),
+            homepage = str("homepage", s.homepage),
+            restoreSession = bool("restoreSession", s.restoreSession),
+            openLinksInNewTab = bool("openLinksInNewTab", s.openLinksInNewTab),
+            desktopModeDefault = bool("desktopModeDefault", s.desktopModeDefault),
+            pullToRefresh = bool("pullToRefresh", s.pullToRefresh),
+            closeTabsOnExit = bool("closeTabsOnExit", s.closeTabsOnExit),
+            searchEngine = enum("searchEngine", s.searchEngine),
+            customSearchTemplate = str("customSearchTemplate", s.customSearchTemplate),
+            searxngInstance = str("searxngInstance", s.searxngInstance),
+            searchSuggestions = bool("searchSuggestions", s.searchSuggestions),
+            showRecentSearches = bool("showRecentSearches", s.showRecentSearches),
+            trackingProtection = enum("trackingProtection", s.trackingProtection),
+            blockThirdPartyCookies = bool("blockThirdPartyCookies", s.blockThirdPartyCookies),
+            sendDoNotTrack = bool("sendDoNotTrack", s.sendDoNotTrack),
+            clearOnExit = bool("clearOnExit", s.clearOnExit),
+            privateByDefault = bool("privateByDefault", s.privateByDefault),
+            httpsOnly = bool("httpsOnly", s.httpsOnly),
+            safeBrowsing = bool("safeBrowsing", s.safeBrowsing),
+            warnOnInsecureForms = bool("warnOnInsecureForms", s.warnOnInsecureForms),
+            blockMixedContent = bool("blockMixedContent", s.blockMixedContent),
+            extensionsEnabled = bool("extensionsEnabled", s.extensionsEnabled),
+            devToolsEnabled = bool("devToolsEnabled", s.devToolsEnabled),
+            proxyEnabled = bool("proxyEnabled", s.proxyEnabled),
+            proxyDnsThroughProxy = bool("proxyDnsThroughProxy", s.proxyDnsThroughProxy),
+            proxyBypassLocal = bool("proxyBypassLocal", s.proxyBypassLocal),
+            askDownloadLocation = bool("askDownloadLocation", s.askDownloadLocation),
+            downloadWifiOnly = bool("downloadWifiOnly", s.downloadWifiOnly),
+            maxParallelDownloads = int("maxParallelDownloads", s.maxParallelDownloads).coerceIn(1, 8),
+            hardwareAcceleration = bool("hardwareAcceleration", s.hardwareAcceleration),
+            preloadPages = bool("preloadPages", s.preloadPages),
+            javascriptEnabled = bool("javascriptEnabled", s.javascriptEnabled),
+            webGlEnabled = bool("webGlEnabled", s.webGlEnabled),
+            userAgentOverride = str("userAgentOverride", s.userAgentOverride),
+            cacheLimitMb = int("cacheLimitMb", s.cacheLimitMb).coerceIn(64, 2048),
+            historyRetentionDays = int("historyRetentionDays", s.historyRetentionDays).coerceIn(7, 365),
+        )
+    }
+    root.optJSONObject("theme")?.let { th ->
+        viewModel.updateTheme { t ->
+            t.copy(
+                mode = runCatching { ThemeMode.valueOf(th.optString("mode")) }.getOrDefault(t.mode),
+                amoled = if (th.has("amoled")) th.optBoolean("amoled", t.amoled) else t.amoled,
+                accentArgb = if (th.has("accentArgb")) th.optLong("accentArgb", t.accentArgb) else t.accentArgb,
+                glassBlurDp = th.optDouble("glassBlurDp", t.glassBlurDp.toDouble()).toFloat().coerceIn(0f, 40f),
+                glassTransparency = th.optDouble("glassTransparency", t.glassTransparency.toDouble()).toFloat().coerceIn(0f, 0.9f),
+                cornerRadiusDp = th.optDouble("cornerRadiusDp", t.cornerRadiusDp.toDouble()).toFloat().coerceIn(0f, 36f),
+                wallpaperPreset = th.optString("wallpaperPreset", t.wallpaperPreset),
+                toolbarPlacement = runCatching {
+                    ToolbarPlacement.valueOf(th.optString("toolbarPlacement"))
+                }.getOrDefault(t.toolbarPlacement),
+                dynamicColor = if (th.has("dynamicColor")) th.optBoolean("dynamicColor", t.dynamicColor) else t.dynamicColor,
+            )
+        }
+    }
+    return true
 }
