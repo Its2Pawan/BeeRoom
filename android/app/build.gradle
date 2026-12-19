@@ -67,6 +67,8 @@ dependencies {
     implementation "androidx.compose.material:material-icons-extended"
     implementation "androidx.lifecycle:lifecycle-viewmodel-compose:2.8.4"
     implementation "androidx.lifecycle:lifecycle-runtime-ktx:2.8.4"
+    // Light-mode proxy override (ProxyController) + WebView feature checks.
+    implementation "androidx.webkit:webkit:1.11.0"
     // Manual navigation state (ui/Navigation.kt) — no navigation-compose dep.
     debugImplementation "androidx.compose.ui:ui-tooling"
     // Phase 3+: androidx.sqlite / room for the Rust-owned schema.

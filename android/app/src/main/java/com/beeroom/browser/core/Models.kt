@@ -1,10 +1,8 @@
 package com.beeroom.browser.core
 
 /**
- * UI-side models. Field names mirror the Rust core modules
- * (rust-core/src/{tabs,downloads,extensions,privacy,proxy,settings,
- * security,storage,browser}.rs) so the JSON returned over
- * [RustBridge] maps onto these without translation layers.
+ * UI-side models for the whole app. Persisted as JSON by [LocalStore];
+ * field names mirror the Rust core modules where they overlap.
  */
 
 // ---------------------------------------------------------------- tabs
@@ -97,6 +95,18 @@ data class ExtensionUi(
     val compatibility: ExtensionCompatibility = ExtensionCompatibility.FULL,
     val unsupportedApis: List<String> = emptyList(),
     val fromUnpacked: Boolean = false,
+)
+
+/**
+ * Userscript (Light mode's extension mechanism): JS injected into pages
+ * whose URL matches [matchPattern] (glob, e.g. "*://*.example.com/*").
+ */
+data class UserScript(
+    val id: String,
+    val name: String,
+    val matchPattern: String,
+    val code: String,
+    val enabled: Boolean = true,
 )
 
 // ------------------------------------------------------------- devtools
@@ -198,6 +208,8 @@ data class SettingsState(
     val desktopModeDefault: Boolean = false,
     val pullToRefresh: Boolean = true,
     val closeTabsOnExit: Boolean = false,
+    /** Home page URL; "" means the BeeRoom start page. */
+    val homepage: String = "",
     // search
     val searchEngine: SearchEngine = SearchEngine.DUCKDUCKGO,
     val customSearchTemplate: String = "",

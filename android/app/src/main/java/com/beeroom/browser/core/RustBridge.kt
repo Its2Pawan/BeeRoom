@@ -9,7 +9,7 @@ package com.beeroom.browser.core
  * 1:1 onto a Rust module and returns [Result]: when the native library
  * is not linked (scaffold builds, UI previews, tests) the call fails
  * honestly with [CoreUnavailable] instead of returning fake data. The
- * UI then falls back to [SampleData] and badges itself as such.
+ * UI uses real local data (LocalStore) regardless.
  *
  * Command vocabulary (module.method [args...]):
  *  - browser.rs    omnibox, version
@@ -83,7 +83,7 @@ interface BeeRoomCore {
 
 class CoreUnavailable : IllegalStateException(
     "Rust core not linked yet (scripts/build-rust.sh). " +
-        "BeeRoom does not fake core data; UI is showing marked sample data.",
+        "Rust core not linked; using real local data.",
 )
 
 object RustBridge : BeeRoomCore {
