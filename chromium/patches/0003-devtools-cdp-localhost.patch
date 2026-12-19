@@ -1,0 +1,95 @@
+BeeRoom patch 0003 — DevTools / CDP endpoint, localhost only
+=============================================================
+STATUS: NOT COMPILED / PLACEHOLDER — PATCH PLAN ONLY.
+Never applied or compiled. scripts/build-chromium.sh skips placeholder
+patches. See docs/DEVTOOLS.md for the user-facing design.
+
+Origin / licence: BeeRoom-original plan (BSD-3-Clause).
+
+Goal
+----
+Expose Chromium's built-in DevTools Protocol (CDP) so that
+(a) a desktop can inspect BeeRoom via chrome://inspect over adb, and
+(b) BeeRoom's own in-app inspector UI can talk CDP over a local socket
+(console, DOM, network, storage — Phase 8).
+Security invariant, non-negotiable: the endpoint binds localhost /
+abstract socket ONLY. Never 0.0.0.0, never LAN, never without the
+user explicitly enabling developer mode. A reachable CDP port is
+full control of the browser (read pages, cookies, evaluate JS).
+
+Target Chromium files (verify on the pinned branch)
+---------------------------------------------------
+- content/browser/devtools/devtools_http_handler.cc / .h
+    Serves /json/list etc. and the WebSocket upgrade for CDP.
+- content/browser/devtools/devtools_agent_host_impl.cc
+    Per-target agent host; where targets (tabs) are enumerated.
+- chrome/browser/devtools/devtools_window.cc (desktop reference only)
+- chrome/android/java/src/org/chromium/chrome/browser/... 
+    Android already has a devtools socket name
+    (localabstract:chrome_devtools_remote) used by chrome://inspect
+    in debuggable builds; BeeRoom must control when it exists.
+- base/command_line / chrome/common/chrome_switches.cc
+    --remote-debugging-port / --remote-debugging-pipe handling.
+- components/devtools/... , third_party/blink/renderer/core/inspector
+    Protocol domains (Runtime, DOM, Network, Page, Storage...).
+    Mostly untouched — BeeRoom consumes CDP, does not fork it.
+
+What change is needed
+---------------------
+1. Gate: start the DevTools HTTP handler only when developer mode is
+   ON in BeeRoom settings (default OFF in release builds). Toggling
+   off must actually close the socket, not just hide UI.
+2. Bind: abstract Unix socket (Android localabstract) and/or
+   127.0.0.1:<port> for the in-app inspector. Reject any config that
+   would bind a non-loopback interface — hard-code the check, do not
+   trust a pref value.
+3. Auth/consent for desktop attach: when a new CDP client connects
+   while the app is in foreground, show a consent prompt
+   ("Allow DevTools connection?") unless the user disabled it in
+   developer settings. Log connections in the privacy center.
+4. Target list hygiene: private/incognito targets are NOT listed to
+   external clients unless developer mode explicitly includes them;
+   default = regular tabs only. (In-app inspector same rule.)
+5. Origin check: keep Chromium's Host/Origin validation for the
+   WebSocket handshake (DNS-rebinding protection) — do not weaken it
+   to make local tooling "easier".
+6. Bridge for in-app UI: Kotlin CDP client over the local socket;
+   no new native protocol. The inspector is a CDP consumer like any
+   other, which keeps this patch small.
+
+Reference approach
+------------------
+- Upstream Chromium Android: debuggable builds already expose
+  chrome_devtools_remote for chrome://inspect — BeeRoom's job is
+  gating + consent + release-build safety, not inventing transport.
+- Kiwi: shipped a built-in DevTools-ish inspector; UX reference for
+  in-app console/elements on a phone screen.
+- Bromite/Cromite: generally strip/limit devtools exposure in release;
+  reference for what a privacy build turns OFF by default.
+
+Risk / rebase notes
+-------------------
+- Medium-low code risk, HIGH security risk if done wrong. The patch
+  is small; the failure mode (open CDP port) is catastrophic.
+- Test the negative cases: developer mode off => no socket;
+  LAN IP => connection refused; private tab => not in /json/list.
+- Chromium occasionally renames devtools internals; conflicts should
+  stay localised to handler startup + gating.
+- Play/policy note: an always-on debugging port in a release build
+  would be a review and trust problem — default OFF is also policy.
+
+Verification (when real)
+-------------------------
+- adb forward + chrome://inspect attaches, console works.
+- In-app inspector: console log, DOM tree, network list on a test page.
+- Socket absent when developer mode off (check with ss/netstat + adb).
+- Connection from another device on same Wi-Fi fails.
+- Consent prompt appears for external attach; denying blocks it.
+
+--- stub diff skeleton (illustrative only, will not apply) ---
+diff --git a/content/browser/devtools/devtools_http_handler.cc b/content/browser/devtools/devtools_http_handler.cc
+--- a/content/browser/devtools/devtools_http_handler.cc
++++ b/content/browser/devtools/devtools_http_handler.cc
+@@
+ // TODO(beeroom-0003): start handler only if BeeRoom developer mode is
+ // on; bind loopback/abstract socket only; reject non-loopback binds.
