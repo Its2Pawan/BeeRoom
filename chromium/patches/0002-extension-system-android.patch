@@ -1,0 +1,132 @@
+BeeRoom patch 0002 — Re-enable the extension system on Android
+================================================================
+STATUS: NOT COMPILED / PLACEHOLDER — PATCH PLAN ONLY.
+This is the hardest patch in the series and the main rebase burden
+(docs/ARCHITECTURE.md §3). Nothing here has been applied or compiled.
+scripts/build-chromium.sh skips placeholder patches. In practice this
+"one patch" will become a sub-series (0002a, 0002b, ...) once written
+against a real tree; keep this file as the map.
+
+Origin / licence: BeeRoom-original plan (BSD-3-Clause). Kiwi Browser is
+the existence proof and the reference approach; check Kiwi's per-file
+licence before adapting any hunk. Cromite/Bromite do NOT ship general
+extensions — they are not a reference for this patch.
+
+Goal
+----
+Compile in and initialise Chromium's extension system
+(//extensions + chrome/browser/extensions) on Android, load unpacked
+and .crx extensions, run MV3 service workers / MV2 background pages
+(where the branch still allows), content scripts, and the Phase-A APIs:
+chrome.storage, chrome.runtime, chrome.cookies, chrome.webRequest
+(blocking subset) / declarativeNetRequest, chrome.scripting.
+Phase-B APIs (tabs/downloads/bookmarks/notifications/contextMenus)
+are mapped afterwards; see docs/API-COMPATIBILITY.md for the honest
+supported/planned/unsupported table. Never fake an API: unsupported
+calls must fail visibly, not silently no-op.
+
+Target Chromium files (verify on the pinned branch)
+---------------------------------------------------
+Build graph / feature gating:
+- chrome/browser/BUILD.gn, chrome/android/BUILD.gn
+    Extension targets are excluded from Android builds by conditionals;
+    this is where the surgery starts (enable_extensions-style flags).
+- extensions/buildflags/buildflags.gni, build/config/... 
+    Feature flags that compile the system out on Android.
+- chrome/common/chrome_features.cc, extensions/common/...
+    Runtime feature switches (MV3, service workers, etc.).
+
+Service initialisation:
+- chrome/browser/extensions/extension_service.cc / .h
+- chrome/browser/extensions/extension_system_impl.cc
+- chrome/browser/profiles/profile_impl.cc, chrome/browser/browser_process_impl.cc
+    Desktop creates ExtensionService per profile; Android profile init
+    must do the same, in the right order, without desktop Browser deps.
+- chrome/browser/extensions/api/... (per-API registration)
+    Each API registers via ExtensionFunctionRegistry; Android needs the
+    subset registered and the desktop-only ones cleanly absent.
+
+Loading / install:
+- extensions/browser/extension_registry.cc, extension_prefs.cc
+- chrome/browser/extensions/crx_installer.cc, unpacked_installer.cc
+- chrome/browser/extensions/extension_management.cc
+    Install from .crx file + unpacked directory (developer mode) first.
+    Chrome Web Store install is NOT promised (store client + signing).
+- Signature/crx3 verification: keep it ON for .crx; developer mode is
+  the only unsigned path and must be clearly labelled in UI.
+
+Android UI surface (new files, Compose side talks via bridge):
+- Toolbar action buttons (browser_action/page_action popups as sheets)
+- Options pages rendered in a tab/sheet
+- Permission prompt at install (Rust risk scoring gates it:
+  rust-core/src/extensions.rs; High/Critical always prompts)
+- Extension manager list: enable/disable/uninstall, per-site access
+
+What change is needed
+---------------------
+1. Build: stop excluding //extensions and the needed
+   chrome/browser/extensions targets from the Android build; fix the
+   long tail of desktop-only deps (windows, menus, tray, etc.) by
+   stubbing at the right layer, not by #ifdef soup everywhere.
+2. Init: create ExtensionSystem + ExtensionService per profile
+   (regular; private profile gets its own registry, extensions off
+   in private by default, per-extension opt-in).
+3. API subset: register Phase-A APIs; map chrome.tabs (Phase B) onto
+   the Android tab model; leave windows/debugger/nativeMessaging
+   unregistered so they fail honestly.
+4. Content scripts + service workers: verify renderer-side injection
+   (extensions/renderer) works with Android's process model.
+5. Storage: extension state under the profile dir; chrome.storage.local
+   backed by the existing LevelDB machinery.
+6. Updates: no auto-update from Web Store in v1; .crx re-install /
+   unpacked reload only. Say so in the manager UI.
+
+Reference approach
+------------------
+- Kiwi Browser: re-enabled exactly this system on Android (extension
+  service, toolbar actions, options pages, chrome.tabs mapping).
+  Study *which* targets/flags they touched and in what order; expect
+  their series to be large and branch-specific. Licence-check per file.
+- Desktop Chromium: the reference for correct service init order and
+  API registration; Android work is mostly removing desktop assumptions.
+- Firefox Android / GeckoView: not code-reusable, but a UX reference
+  for permission prompts and a curated recommended-extensions list.
+
+Risk / rebase notes
+-------------------
+- HIGH risk, highest in the series. This touches build graph, profile
+  init, and dozens of API files. Expect conflicts on every Chromium
+  stable bump (~4 weeks); budget rebase time forever, not once.
+- MV2 deprecation: pin to a branch where the target extensions still
+  run, or commit to MV3-only and say so. Do not promise uBlock-Origin-
+  classic-class MV2 blocking if the branch removed it.
+- APK size + memory: extension system + service workers add real
+  weight; measure, set symbol_level=0, consider component split.
+- Security: extensions are arbitrary code with broad permissions.
+  Permission prompts, per-site access control, and private-mode
+  isolation are launch blockers, not polish.
+- Keep every hunk minimal and upstream-shaped; the smaller the diff,
+  the survivable the rebase. Prefer new BeeRoom files over editing
+  upstream logic where a hook exists.
+
+Verification (when real)
+-------------------------
+- Load unpacked hello-world (content script + popup + storage).
+- Install a real .crx (e.g. a content blocker), check blocking works.
+- Permission prompt shows for <all_urls>; denying blocks install.
+- Extension does not run in private tabs unless opted in.
+- Disable/uninstall actually stops service worker + content scripts.
+
+--- stub diff skeleton (illustrative only, will not apply) ---
+diff --git a/extensions/buildflags/buildflags.gni b/extensions/buildflags/buildflags.gni
+--- a/extensions/buildflags/buildflags.gni
++++ b/extensions/buildflags/buildflags.gni
+@@
+ # TODO(beeroom-0002): enable extension system for BeeRoom Android build;
+ # audit every downstream conditional this flips before compiling.
+diff --git a/chrome/browser/profiles/profile_impl.cc b/chrome/browser/profiles/profile_impl.cc
+--- a/chrome/browser/profiles/profile_impl.cc
++++ b/chrome/browser/profiles/profile_impl.cc
+@@
+ // TODO(beeroom-0002): create ExtensionSystem/ExtensionService for the
+ // Android profile in desktop-equivalent init order.
