@@ -1,0 +1,154 @@
+# BeeRoom premium black/white theme tokens (consumed by Compose Theme.kt
+# and the in-app theme editor with live preview). Token contract and
+# authoring rules: docs/THEMING.md. User overrides: config/default.toml
+# [appearance]. AMOLED background is true black #000000 — not dark grey.
+
+[amoled]
+background = "#000000"
+surface = "#0A0A0A"
+surface_variant = "#141414"
+on_background = "#FFFFFF"
+on_surface = "#FFFFFF"
+on_background_muted = "#A3A3A3"
+accent = "#FFFFFF"
+on_accent = "#000000"
+border = "#262626"
+error = "#FF6B6B"
+success = "#4ADE80"
+warning = "#FACC15"
+glass_alpha = 0.55
+glass_blur_dp = 24
+glass_tint = "#000000"
+corner_radius_dp = 20
+gradient_enabled = false
+gradient_start = "#000000"
+gradient_end = "#1A1A2E"
+gradient_angle_deg = 160
+
+[dark]
+background = "#121212"
+surface = "#1C1C1C"
+surface_variant = "#262626"
+on_background = "#F5F5F5"
+on_surface = "#F5F5F5"
+on_background_muted = "#A8A8A8"
+accent = "#FFFFFF"
+on_accent = "#111111"
+border = "#333333"
+error = "#FF6B6B"
+success = "#4ADE80"
+warning = "#FACC15"
+glass_alpha = 0.60
+glass_blur_dp = 24
+glass_tint = "#121212"
+corner_radius_dp = 20
+gradient_enabled = false
+gradient_start = "#121212"
+gradient_end = "#23233A"
+gradient_angle_deg = 160
+
+[light]
+background = "#FFFFFF"
+surface = "#F4F4F4"
+surface_variant = "#E9E9E9"
+on_background = "#111111"
+on_surface = "#111111"
+on_background_muted = "#5C5C5C"
+accent = "#111111"
+on_accent = "#FFFFFF"
+border = "#DDDDDD"
+error = "#C62828"
+success = "#1B7A43"
+warning = "#9A6B00"
+glass_alpha = 0.70
+glass_blur_dp = 24
+glass_tint = "#FFFFFF"
+corner_radius_dp = 20
+gradient_enabled = false
+gradient_start = "#FFFFFF"
+gradient_end = "#E8EAF6"
+gradient_angle_deg = 160
+
+# Named accent presets offered by the theme editor. Each preset sets
+# accent + a contrast-safe on_accent. "mono" is the BeeRoom default
+# (black/white); custom hex in config/default.toml always wins.
+# Presets must be checked in all three modes (docs/THEMING.md).
+[accent_presets.mono]
+accent = "#FFFFFF"
+on_accent = "#000000"
+accent_light_mode = "#111111"   # mono inverts on light background
+on_accent_light_mode = "#FFFFFF"
+
+[accent_presets.amber]
+accent = "#F5A623"
+on_accent = "#1A1200"
+
+[accent_presets.ocean]
+accent = "#2E9BFF"
+on_accent = "#001A2E"
+
+[accent_presets.violet]
+accent = "#8B7CFF"
+on_accent = "#14082E"
+
+[accent_presets.crimson]
+accent = "#FF4D5E"
+on_accent = "#2E0006"
+
+[accent_presets.emerald]
+accent = "#2FD48C"
+on_accent = "#00240F"
+
+[accent_presets.rose]
+accent = "#FF7AC3"
+on_accent = "#2E0019"
+
+[accent_presets.gold]
+accent = "#E8C15A"
+on_accent = "#241A00"
+
+# Global glass behaviour. Per-mode alpha/tint live in the mode
+# sections above; this is the master control and the performance
+# escape hatch (backdrop blur is GPU-expensive on low-end phones).
+[glass]
+enabled = true
+blur_intensity = 40          # 0..=100, scales glass_blur_dp
+saturation_boost = 1.15      # colour saturation behind glass
+border_highlight_alpha = 0.18  # top-edge highlight on glass surfaces
+scrim_alpha = 0.25           # scrim under text on glass, for legibility
+
+# Named gradient presets (start page / tab-switcher backdrop only;
+# never behind body text without a scrim).
+[gradients.midnight]
+start = "#000000"
+end = "#1A1A2E"
+angle_deg = 160
+
+[gradients.ember]
+start = "#12060A"
+end = "#3A1408"
+angle_deg = 150
+
+[gradients.aurora]
+start = "#02120C"
+end = "#0A2438"
+angle_deg = 140
+
+[gradients.mono-fade]
+start = "#000000"
+end = "#2A2A2A"
+angle_deg = 180
+
+[typography]
+font_family = "system"       # system | serif | mono (UI chrome only)
+title_weight = 600
+body_weight = 400
+
+[shape]
+radius_scale = 1.0           # multiplies corner_radius_dp
+chip_radius_dp = 999         # pill chips
+
+[motion]
+duration_ms = 220            # standard UI transition
+tab_switch_ms = 280
+reduce_motion = false        # honour Android animator-off setting too
