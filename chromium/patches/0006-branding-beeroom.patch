@@ -1,0 +1,92 @@
+BeeRoom patch 0006 — Branding: name, icon, package id
+======================================================
+STATUS: NOT COMPILED / PLACEHOLDER — PATCH PLAN ONLY.
+Never applied or compiled. scripts/build-chromium.sh skips placeholder
+patches. Applied LAST in the series (see series file) so branding
+conflicts never block functional patches during a rebase.
+
+Origin / licence: BeeRoom-original plan (BSD-3-Clause). BeeRoom name/
+icon assets are project-owned. Do NOT ship Google Chrome trademarks,
+icons, or strings; Chromium's own branding must be replaced, and
+"Chrome" must not appear as the product name anywhere user-visible.
+
+Goal
+----
+The built APK identifies as BeeRoom everywhere: launcher name/icon,
+package id com.beeroom.browser, about/version page, user-agent
+product token decision, notification channels, file-provider
+authorities, deep-link schemes, and crash/ANR attribution. A user
+(or an auditor) should never see a stray "Chrome"/"Chromium" product
+label — while licence/attribution pages still credit Chromium
+honestly (chrome://credits equivalent stays).
+
+Target Chromium files (verify on the pinned branch)
+---------------------------------------------------
+- chrome/android/java/AndroidManifest.xml (+ manifest fragments)
+    Package, label, icon, authorities, intent filters.
+- chrome/app/theme/chromium/... , chrome/android/java/res/...
+    Launcher icons (adaptive icon foreground/background), splash,
+    notification icons, string resources (app name).
+- chrome/common/chrome_constants.cc, components/version_info/...
+    Product name/version strings; version = Chromium version +
+    BeeRoom suffix, e.g. 131.0.xxxx.xx-beeroom.1 (decide scheme once).
+- components/embedder_support/user_agent_utils.cc
+    UA string: keep Chromium-compatible UA (sites break otherwise);
+    decide explicitly whether a BeeRoom token is added — document it
+    in docs/PRIVACY-SECURITY.md either way (fingerprinting trade-off).
+- chrome/browser/ui/webui/... about/version pages
+    About page: BeeRoom name, Chromium base version, licence links.
+- BUILD.gn / args: android_package, manifest_package_name-style vars
+    Where the GN build takes package id for chrome_public_apk.
+
+What change is needed
+---------------------
+1. Package id com.beeroom.browser everywhere (manifest, authorities,
+   JNI class paths that embed the package, test APKs). Changing it
+   later breaks updates — get it right before first public build.
+2. Icons: adaptive icon + monochrome themed icon + notification icon,
+   from ui/ brand assets; check on light/dark/AMOLED launchers.
+3. Strings: app name "BeeRoom", about page, first-run text; remove
+   Google-service strings for features BeeRoom does not ship
+   (sync sign-in prompts etc. — coordinate with patch 0004).
+4. Version scheme + update channel placeholder: versionName carries
+   Chromium base + BeeRoom build; update mechanism is Phase 11
+   (docs/ROADMAP.md) — no silent self-update code in v1.
+5. Signing: release keystore off-repo (docs/VPS-BUILD.md); debug and
+   release must have distinct, documented signatures; never commit
+   keys or passwords.
+
+Reference approach
+------------------
+- Cromite/Bromite/Kiwi: each rebrands the same surfaces; their patch
+  file lists are a checklist of where branding hides. GPL/per-file
+  licence rules apply — checklist yes, copied assets/strings no.
+- Upstream: chrome_public_apk already uses Chromium (not Chrome)
+  branding, which is the correct starting point.
+
+Risk / rebase notes
+-------------------
+- Low technical risk, high "missed a spot" risk: branding strings are
+  scattered and new ones appear each milestone. Keep a grep checklist
+  (Chrome|Chromium in user-visible strings) in the rebase runbook.
+- Trademark: never imply Google endorsement; store listing (if any)
+  must describe BeeRoom as an independent Chromium-based browser.
+- Package-id or signing-key mistakes are unfixable after release
+  without breaking user updates. Double-check before first publish.
+
+Verification (when real)
+-------------------------
+- Install APK: launcher shows BeeRoom name/icon; aapt dump badging
+  shows com.beeroom.browser and the version scheme.
+- About page, notifications, share sheet, default-browser picker all
+  say BeeRoom; credits page still credits Chromium.
+- UA checked on a UA-echo page matches the documented decision.
+- Grep user-visible strings for stray "Chrome" product labels.
+
+--- stub diff skeleton (illustrative only, will not apply) ---
+diff --git a/chrome/android/java/AndroidManifest.xml b/chrome/android/java/AndroidManifest.xml
+--- a/chrome/android/java/AndroidManifest.xml
++++ b/chrome/android/java/AndroidManifest.xml
+@@
+-<!-- TODO(beeroom-0006): package="com.beeroom.browser", label/icon =
+-     BeeRoom assets, authorities renamed. Placeholder only. -->
