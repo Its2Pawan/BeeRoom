@@ -181,3 +181,32 @@ Scaffold / stub (code-shaped, not functional yet):
   the APK happens in Phase 3.
 - Chromium patches folder — empty series with instructions; patches are
   written against a checked-out Chromium tree on the VPS, not here.
+
+## 10. Engine mode: with Chromium or without (user choice)
+
+Settings > Browser > Engine offers two modes; the user's mood decides:
+
+- **Chromium (full)** — BeeRoom's own Chromium fork. Extensions,
+  DevTools CDP and proxy-in-engine live here. Needs the big VPS build
+  (§7); cannot compile on low-RAM machines.
+- **Light / without Chromium** — a prebuilt / system engine fallback
+  so BeeRoom can build and run on low-RAM machines (and GitHub
+  Actions-class runners). **Honest label: Light is NOT full
+  Chromium.** No Chromium extensions, no DevTools CDP, no
+  proxy-in-engine in this mode, and the UI says so next to the toggle.
+  It is an explicit user choice, never a silent substitution.
+
+Rust: `settings::EngineMode` (`chromium` | `light` in TOML,
+`browser.engine_mode`). Android: `EngineMode` enum in Models.kt,
+selector in Settings > Browser, `LightEngine` placeholder in
+ChromiumEngine.kt that fails loudly until a prebuilt engine is linked.
+
+## 11. Search engines
+
+DuckDuckGo is the default. Built-in options, in this order:
+DuckDuckGo, Brave Search, Mojeek, SearXNG (user's own instance URL
+via `browser.searxng_instance`, public instance as starting point),
+then Google and Bing as optional choices for users who want them.
+Startpage/Wikipedia/YouTube/GitHub keyword engines also ship.
+Rust: `search::builtin_search_engines`, `Settings::set_search_engine`,
+`Settings::set_searxng_instance`. Android: Settings > Search.

@@ -26,6 +26,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.beeroom.browser.core.RustBridge
+import com.beeroom.browser.core.EngineMode
 import com.beeroom.browser.core.SearchEngine
 import com.beeroom.browser.core.ToolbarPlacement
 import com.beeroom.browser.core.TrackingProtection
@@ -151,6 +152,22 @@ fun SettingsDetailScreen(
             }
 
             SettingsCategory.BROWSER -> {
+                SettingSelector(
+                    title = "Engine",
+                    options = EngineMode.entries,
+                    selected = s.engineMode,
+                    label = { it.label },
+                    onSelect = { v -> update { it.copy(engineMode = v) } },
+                )
+                Text(
+                    s.engineMode.description +
+                        if (s.engineMode == EngineMode.LIGHT)
+                            ". Light mode is honestly not full Chromium."
+                        else ".",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f),
+                )
+                Spacer(Modifier.height(8.dp))
                 SettingToggle("Restore session on launch", "Reopen tabs from last time",
                     s.restoreSession) { v -> update { it.copy(restoreSession = v) } }
                 SettingToggle("Open links in new tab", null, s.openLinksInNewTab) { v ->
@@ -175,7 +192,28 @@ fun SettingsDetailScreen(
                     label = { it.label },
                     onSelect = { v -> update { it.copy(searchEngine = v) } },
                 )
-                if (s.searchEngine == SearchEngine.CUSTOM) {
+                if (s.searchEngine == SearchEngine.SEARXNG) {
+                    var instance by remember(s.searxngInstance) {
+                        mutableStateOf(s.searxngInstance)
+                    }
+                    OutlinedTextField(
+                        value = instance,
+                        onValueChange = { instance = it },
+                        label = { Text("Your SearXNG instance (optional)") },
+                        placeholder = { Text("https://search.example.com") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Button(onClick = { update { it.copy(searxngInstance = instance) } }) {
+                        Text("Save instance")
+                    }
+                    Text(
+                        "Empty = public instance. Your own instance = full control.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f),
+                    )
+                } else if (s.searchEngine == SearchEngine.CUSTOM) {
                     var template by remember(s.customSearchTemplate) {
                         mutableStateOf(s.customSearchTemplate)
                     }

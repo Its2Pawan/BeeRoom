@@ -39,7 +39,9 @@ UI, but cannot link Chromium. Roadmap with per-phase status
 
 | Feature | Status |
 |---|---|
-| Rust core: tabs, proxy profiles, settings, extension policy, privacy defaults, downloads model, storage schema | ✅ Done, tested (`cargo test`) |
+| Rust core: tabs, proxy profiles, settings, extension policy, privacy defaults, downloads model, storage schema | ✅ Done, tested (`cargo test`, 52 tests) |
+| Search engines: DuckDuckGo default, Brave Search, Mojeek, SearXNG (own instance), Google/Bing optional | ✅ Done in Rust core + settings UI |
+| Engine mode choice: Chromium (full) vs Light / without Chromium (prebuilt/system engine, low RAM) | ✅ Option in Rust + UI, honestly labeled; engines not linked yet |
 | Docs: architecture, proxy, DevTools, privacy, theming, testing, roadmap, API compatibility | ✅ Done |
 | Chromium patch plans (0001–0006, headers + stub diffs) | 📝 Written, **NOT COMPILED** placeholders |
 | Build scripts (memory-aware, `--help`/`--dry-run`, env check) | ✅ Done, syntax-checked |

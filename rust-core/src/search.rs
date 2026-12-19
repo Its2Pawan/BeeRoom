@@ -155,14 +155,20 @@ impl SearchEngine {
 }
 
 /// Engines shipped with BeeRoom. DuckDuckGo is the default (settings).
+/// Order is deliberate: privacy/independent engines first (DuckDuckGo,
+/// Brave Search, Mojeek, SearXNG), then Google/Bing as optional choices
+/// for users who want them — user's mood, user's choice.
+/// SearXNG here points at a public instance as a starting point; users
+/// can set their own instance (Settings::set_searxng_instance).
 pub fn builtin_search_engines() -> Vec<SearchEngine> {
     [
         ("duckduckgo", "ddg", "https://duckduckgo.com/?q={query}"),
+        ("brave", "br", "https://search.brave.com/search?q={query}"),
+        ("mojeek", "m", "https://www.mojeek.com/search?q={query}"),
+        ("searxng", "sx", "https://searx.be/search?q={query}"),
         ("google", "g", "https://www.google.com/search?q={query}"),
         ("bing", "b", "https://www.bing.com/search?q={query}"),
-        ("brave", "br", "https://search.brave.com/search?q={query}"),
         ("startpage", "sp", "https://www.startpage.com/sp/search?query={query}"),
-        ("mojeek", "m", "https://www.mojeek.com/search?q={query}"),
         ("wikipedia", "w", "https://en.wikipedia.org/w/index.php?search={query}"),
         ("youtube", "yt", "https://www.youtube.com/results?search_query={query}"),
         ("github", "gh", "https://github.com/search?q={query}"),

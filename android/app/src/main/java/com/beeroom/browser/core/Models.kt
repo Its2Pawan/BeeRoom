@@ -152,12 +152,37 @@ data class SitePermission(
 
 // ------------------------------------------------------------- settings
 enum class ToolbarPlacement { BOTTOM, TOP }
+/**
+ * Search engines — DuckDuckGo default; Brave Search, Mojeek and
+ * SearXNG (own instance) next; Google/Bing only if the user wants
+ * them. User's mood, user's choice.
+ */
 enum class SearchEngine(val label: String, val template: String) {
     DUCKDUCKGO("DuckDuckGo", "https://duckduckgo.com/?q=%s"),
+    BRAVE("Brave Search", "https://search.brave.com/search?q=%s"),
+    MOJEEK("Mojeek", "https://www.mojeek.com/search?q=%s"),
+    SEARXNG("SearXNG", "https://searx.be/search?q=%s"),
     GOOGLE("Google", "https://www.google.com/search?q=%s"),
     BING("Bing", "https://www.bing.com/search?q=%s"),
-    BRAVE("Brave Search", "https://search.brave.com/search?q=%s"),
     CUSTOM("Custom", ""),
+}
+
+/**
+ * Engine mode — user's choice.
+ * CHROMIUM_FULL: BeeRoom's own Chromium fork (extensions, DevTools).
+ * LIGHT: without Chromium — prebuilt/system engine, low-RAM build.
+ * HONEST LABEL: Light is NOT full Chromium; the UI says so plainly.
+ */
+enum class EngineMode(val label: String, val description: String) {
+    CHROMIUM_FULL(
+        "Chromium (full)",
+        "BeeRoom Chromium fork — extensions, DevTools, proxy in engine",
+    ),
+    LIGHT(
+        "Light / without Chromium",
+        "Prebuilt/system engine, low RAM. Not full Chromium: " +
+            "no Chromium extensions or DevTools",
+    ),
 }
 
 data class SettingsState(
@@ -167,6 +192,7 @@ data class SettingsState(
     val compactTabs: Boolean = false,
     val fontScale: Float = 1.0f,
     // browser
+    val engineMode: EngineMode = EngineMode.CHROMIUM_FULL,
     val restoreSession: Boolean = true,
     val openLinksInNewTab: Boolean = false,
     val desktopModeDefault: Boolean = false,
@@ -175,6 +201,8 @@ data class SettingsState(
     // search
     val searchEngine: SearchEngine = SearchEngine.DUCKDUCKGO,
     val customSearchTemplate: String = "",
+    /** User's own SearXNG instance base URL ("" = public default). */
+    val searxngInstance: String = "",
     val searchSuggestions: Boolean = true,
     val showRecentSearches: Boolean = true,
     // privacy

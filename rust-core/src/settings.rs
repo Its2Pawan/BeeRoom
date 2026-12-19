@@ -8,12 +8,58 @@ use std::fmt;
 
 pub use crate::search::SearchEngine;
 
+/// Which browsing engine the user wants. User's mood, user's choice:
+/// full Chromium when they want power/extensions, Light when they want
+/// a small, low-RAM build without compiling Chromium.
+/// HONEST LABEL: Light is NOT full Chromium — it uses a prebuilt /
+/// system engine, so Chromium extensions, DevTools CDP and proxy-in-
+/// engine do not apply there. The UI must say this plainly.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EngineMode {
+    /// BeeRoom's own Chromium fork (needs the big VPS build).
+    ChromiumFull,
+    /// Without Chromium: prebuilt / system engine fallback (low RAM).
+    Light,
+}
+
+impl EngineMode {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            EngineMode::ChromiumFull => "chromium",
+            EngineMode::Light => "light",
+        }
+    }
+    pub fn label(&self) -> &'static str {
+        match self {
+            EngineMode::ChromiumFull => "Chromium (full)",
+            EngineMode::Light => "Light / without Chromium",
+        }
+    }
+    pub fn parse(s: &str) -> Result<Self, SettingsError> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "chromium" | "chromium_full" | "full" => Ok(EngineMode::ChromiumFull),
+            "light" | "without_chromium" | "prebuilt" | "system" => Ok(EngineMode::Light),
+            other => Err(SettingsError(format!("unknown engine_mode: {other}"))),
+        }
+    }
+    pub fn is_full_chromium(&self) -> bool {
+        matches!(self, EngineMode::ChromiumFull)
+    }
+    /// Features that only exist in full Chromium mode.
+    pub fn supports_extensions(&self) -> bool { self.is_full_chromium() }
+    pub fn supports_devtools_cdp(&self) -> bool { self.is_full_chromium() }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Settings {
     pub theme: String,        // "amoled" | "dark" | "light"
     pub accent: String,       // "#RRGGBB"
     pub search_engine: String,
     pub search_template: String,
+    /// User's own SearXNG instance base URL ("" = public default).
+    pub searxng_instance: String,
+    /// Chromium (full) vs Light / without Chromium. User choice.
+    pub engine_mode: EngineMode,
     pub homepage: String,
     pub desktop_mode: bool,
     pub text_scale: f64,      // 0.5..=2.0
@@ -38,6 +84,8 @@ impl Default for Settings {
             accent: "#FFFFFF".into(),
             search_engine: "duckduckgo".into(),
             search_template: "https://duckduckgo.com/?q={query}".into(),
+            searxng_instance: String::new(),
+            engine_mode: EngineMode::ChromiumFull,
             homepage: "about:home".into(),
             desktop_mode: false,
             text_scale: 1.0,
@@ -99,6 +147,10 @@ impl Settings {
                 "appearance.accent" | "accent" => s.accent = unquote(value),
                 "browser.search_engine" => s.search_engine = unquote(value),
                 "browser.search_template" => s.search_template = unquote(value),
+                "browser.searxng_instance" => s.searxng_instance = unquote(value),
+                "browser.engine_mode" => {
+                    s.engine_mode = EngineMode::parse(&unquote(value))?
+                }
                 "browser.homepage" => s.homepage = unquote(value),
                 "browser.desktop_mode" => s.desktop_mode = value == "true",
                 "browser.text_scale" => {
@@ -157,6 +209,14 @@ impl Settings {
         if a.len() != 7 || !a.starts_with('#') || !a[1..].chars().all(|c| c.is_ascii_hexdigit()) {
             return Err(SettingsError(format!("accent must be #RRGGBB: {a}")));
         }
+        if !self.searxng_instance.is_empty()
+            && !(self.searxng_instance.starts_with("https://")
+                || self.searxng_instance.starts_with("http://"))
+        {
+            return Err(SettingsError(
+                "searxng_instance must be an http(s) URL".into(),
+            ));
+        }
         if !self.search_template.contains("{query}") {
             return Err(SettingsError("search_template must contain {query}".into()));
         }
@@ -208,6 +268,7 @@ impl Settings {
              blur_intensity = {}\ntransparency = {}\nwallpaper = \"{}\"\n\
              toolbar_placement = \"{}\"\namoled_black = {}\n\n\
              [browser]\nsearch_engine = \"{}\"\nsearch_template = \"{}\"\n\
+             searxng_instance = \"{}\"\nengine_mode = \"{}\"\n\
              homepage = \"{}\"\ndesktop_mode = {}\ntext_scale = {}\n",
             self.theme,
             self.accent,
@@ -219,6 +280,8 @@ impl Settings {
             self.amoled_black,
             self.search_engine,
             self.search_template,
+            self.searxng_instance,
+            self.engine_mode.as_str(),
             self.homepage,
             self.desktop_mode,
             self.text_scale,
@@ -288,6 +351,12 @@ impl Settings {
     /// Built-in + custom engines.
     pub fn all_search_engines(&self) -> Vec<SearchEngine> {
         let mut engines = crate::search::builtin_search_engines();
+        if !self.searxng_instance.is_empty() {
+            let base = self.searxng_instance.trim_end_matches('/');
+            for e in engines.iter_mut().filter(|e| e.name == "searxng") {
+                e.template = format!("{base}/search?q={{query}}");
+            }
+        }
         engines.extend(self.custom_search_engines.iter().cloned());
         engines
     }
@@ -322,6 +391,30 @@ impl Settings {
         self.search_engine = engine.name;
         self.search_template = engine.template;
         Ok(())
+    }
+
+    /// Set (or clear, with "") the user's own SearXNG instance.
+    /// If SearXNG is the selected engine, its template updates too.
+    pub fn set_searxng_instance(&mut self, instance: &str) -> Result<(), SettingsError> {
+        let instance = instance.trim().trim_end_matches('/').to_string();
+        if !instance.is_empty()
+            && !(instance.starts_with("https://") || instance.starts_with("http://"))
+        {
+            return Err(SettingsError(
+                "searxng_instance must be an http(s) URL".into(),
+            ));
+        }
+        self.searxng_instance = instance;
+        if self.search_engine == "searxng" {
+            self.set_search_engine("searxng")?;
+        }
+        Ok(())
+    }
+
+    /// Switch engine mode. Light = without Chromium (prebuilt/system
+    /// engine, honestly labeled — not full Chromium).
+    pub fn set_engine_mode(&mut self, mode: EngineMode) {
+        self.engine_mode = mode;
     }
 
     pub fn export_toml(&self) -> String {

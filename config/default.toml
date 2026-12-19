@@ -20,8 +20,18 @@ font_scale = 1.0          # UI font scale (page text: browser.text_scale)
 animations_enabled = true # master switch for UI motion
 
 [browser]
+# Engine mode — user's mood, user's choice:
+#   "chromium" = Chromium (full): BeeRoom's own Chromium fork,
+#                extensions + DevTools + proxy-in-engine (big build)
+#   "light"    = Light / without Chromium: prebuilt/system engine,
+#                low-RAM build. HONEST: this is NOT full Chromium —
+#                no Chromium extensions or DevTools CDP in light mode.
+engine_mode = "chromium"
+# Search: DuckDuckGo default. Options: duckduckgo | brave | mojeek |
+# searxng | google | bing (Google/Bing only if the user wants them).
 search_engine = "duckduckgo"
 search_template = "https://duckduckgo.com/?q={query}"
+searxng_instance = ""     # own SearXNG instance, e.g. "https://search.example.com"
 homepage = "about:home"
 desktop_mode = false
 text_scale = 1.0

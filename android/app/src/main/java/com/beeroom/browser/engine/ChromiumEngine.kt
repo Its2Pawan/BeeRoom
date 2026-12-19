@@ -35,6 +35,35 @@ interface ChromiumEngine {
     fun devToolsEndpoint(): String?
 }
 
+/**
+ * Light mode engine (without Chromium): wraps a prebuilt / system
+ * engine so BeeRoom can build and run on low-RAM machines.
+ * HONEST LABEL: this is NOT full Chromium — no Chromium extensions,
+ * no DevTools CDP, no proxy-in-engine. Until a prebuilt engine is
+ * linked it fails loudly, same as [UnavailableEngine]; it never
+ * pretends to be the Chromium fork. User picks the mode in
+ * Settings > Browser > Engine.
+ */
+class LightEngine : ChromiumEngine {
+    private fun fail(): Nothing =
+        throw IllegalStateException(
+            "Light engine (without Chromium) not linked yet. " +
+                "Link a prebuilt/system engine, or switch to " +
+                "Chromium (full) in Settings > Browser > Engine."
+        )
+
+    override fun createContentView(tabId: Long): View = fail()
+    override fun loadUrl(tabId: Long, url: String) = fail()
+    override fun goBack(tabId: Long) = fail()
+    override fun goForward(tabId: Long) = fail()
+    override fun reload(tabId: Long) = fail()
+    override fun stop(tabId: Long) = fail()
+    override fun setDesktopMode(tabId: Long, enabled: Boolean) = fail()
+    override fun findInPage(tabId: Long, query: String) = fail()
+    override fun setProxy(proxyServer: String?, pacUrl: String?) = fail()
+    override fun devToolsEndpoint(): String? = null
+}
+
 /** Placeholder used until the fork build is linked. Every call fails
  *  loudly so missing engine support can never look like a working browser. */
 class UnavailableEngine : ChromiumEngine {
