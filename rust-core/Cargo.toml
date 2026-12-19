@@ -1,0 +1,18 @@
+[package]
+name = "beeroom-core"
+version = "0.1.0"
+edition = "2021"
+license = "BSD-3-Clause"
+description = "BeeRoom browser application core (tabs, proxy, settings, privacy, downloads, extensions policy)"
+
+# Zero dependencies on purpose: the core must compile anywhere, audit
+# cleanly, and cross-compile with cargo-ndk without vendoring crates.
+# Add crates (tokio, rusqlite, serde) per-phase when actually needed.
+
+[lib]
+name = "beeroom_core"
+crate-type = ["rlib", "cdylib"]
+
+[[bin]]
+name = "beeroom-core"
+path = "src/main.rs"
