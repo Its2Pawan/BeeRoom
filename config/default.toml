@@ -1,0 +1,46 @@
+# BeeRoom default configuration. Import/export uses this same format;
+# unknown keys are preserved by the Rust settings parser. Secrets
+# (proxy passwords, profile keys) NEVER belong in this file — they
+# live in Android Keystore-backed storage (docs/PRIVACY-SECURITY.md).
+# Theme token definitions: ui/themes/default.toml (docs/THEMING.md).
+
+[appearance]
+theme = "amoled"          # amoled | dark | light  (system = planned)
+accent = "#FFFFFF"        # custom accent hex; overrides accent_preset
+accent_preset = "mono"    # mono | amber | ocean | violet | crimson |
+                          # emerald | rose | gold (ui/themes/default.toml)
+toolbar_bottom = true
+blur_intensity = 40       # glassmorphism blur, 0..=100
+glass_enabled = true      # frosted toolbar/sheets over page content
+glass_alpha = 0.55        # glass surface opacity, 0.0..=1.0 (legibility: >= 0.5)
+gradient_enabled = false  # decorative gradient on start page / tab switcher
+gradient_preset = "midnight"  # midnight | ember | aurora | mono-fade
+corner_radius_dp = 20     # card/sheet corner radius
+font_scale = 1.0          # UI font scale (page text: browser.text_scale)
+animations_enabled = true # master switch for UI motion
+
+[browser]
+search_engine = "duckduckgo"
+search_template = "https://duckduckgo.com/?q={query}"
+homepage = "about:home"
+desktop_mode = false
+text_scale = 1.0
+restore_tabs_on_start = true
+open_links_in_new_tab = false
+
+# Proxy profiles are managed in-app (docs/PROXY.md); passwords are
+# Keystore-only and excluded from import/export. Shape, for reference:
+# [[proxy_profiles]]
+# name = "Home SOCKS5"
+# scheme = "socks5"       # http | https | socks4 | socks5 | pac
+# host = "proxy.example.com"
+# port = 1080
+# bypass = ["localhost", "*.local"]
+[proxy]
+active_profile = ""       # "" = direct/system; else a profile name
+fail_closed_private = true  # private tabs error instead of going direct
+
+[developer]
+devtools_enabled = false  # localhost CDP endpoint (docs/DEVTOOLS.md);
+                          # default OFF, never binds beyond loopback
+devtools_consent_prompt = true
