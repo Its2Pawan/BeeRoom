@@ -5,9 +5,9 @@
 # Theme token definitions: ui/themes/default.toml (docs/THEMING.md).
 
 [appearance]
-theme = "amoled"          # amoled | dark | light  (system = planned)
-accent = "#FFFFFF"        # custom accent hex; overrides accent_preset
-accent_preset = "mono"    # mono | amber | ocean | violet | crimson |
+theme = "light"          # amoled | dark | light  (system = planned)
+accent = "#2E9BE6"        # custom accent hex; overrides accent_preset
+accent_preset = "sky"    # mono | amber | ocean | violet | crimson |
                           # emerald | rose | gold (ui/themes/default.toml)
 toolbar_bottom = true
 blur_intensity = 40       # glassmorphism blur, 0..=100
@@ -23,10 +23,10 @@ animations_enabled = true # master switch for UI motion
 # Engine mode — user's mood, user's choice:
 #   "chromium" = Chromium (full): BeeRoom's own Chromium fork,
 #                extensions + DevTools + proxy-in-engine (big build)
-#   "light"    = Light / without Chromium: prebuilt/system engine,
+#   "light"    = Light / without Chromium: WebView engine (DEFAULT,
 #                low-RAM build. HONEST: this is NOT full Chromium —
 #                no Chromium extensions or DevTools CDP in light mode.
-engine_mode = "chromium"
+engine_mode = "light"
 # Search: DuckDuckGo default. Options: duckduckgo | brave | mojeek |
 # searxng | google | bing (Google/Bing only if the user wants them).
 search_engine = "duckduckgo"

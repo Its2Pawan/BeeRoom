@@ -80,12 +80,12 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
-            theme: "amoled".into(),
-            accent: "#FFFFFF".into(),
+            theme: "light".into(),
+            accent: "#2E9BE6".into(),
             search_engine: "duckduckgo".into(),
             search_template: "https://duckduckgo.com/?q={query}".into(),
             searxng_instance: String::new(),
-            engine_mode: EngineMode::ChromiumFull,
+            engine_mode: EngineMode::Light,
             homepage: "about:home".into(),
             desktop_mode: false,
             text_scale: 1.0,
@@ -94,7 +94,7 @@ impl Default for Settings {
             transparency: 100,
             wallpaper: String::new(),
             toolbar_placement: "bottom".into(),
-            amoled_black: true,
+            amoled_black: false,
             custom_search_engines: Vec::new(),
             extra: BTreeMap::new(),
         }

@@ -6,11 +6,11 @@ use beeroom_core::search::builtin_search_engines;
 use beeroom_core::settings::{EngineMode, Settings};
 
 #[test]
-fn default_search_is_duckduckgo_and_engine_is_chromium() {
+fn default_search_is_duckduckgo_and_engine_is_light() {
     let s = Settings::default();
     assert_eq!(s.search_engine, "duckduckgo");
-    assert_eq!(s.engine_mode, EngineMode::ChromiumFull);
-    assert!(s.engine_mode.is_full_chromium());
+    assert_eq!(s.engine_mode, EngineMode::Light); // browsing works on first open
+    assert!(!s.engine_mode.is_full_chromium()); // light is honestly not Chromium
 }
 
 #[test]
