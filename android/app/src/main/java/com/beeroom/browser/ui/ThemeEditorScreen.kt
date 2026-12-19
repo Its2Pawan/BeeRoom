@@ -42,8 +42,8 @@ import kotlin.math.roundToInt
  * Theme editor with live preview. Every control writes straight into
  * [AppState.theme], and the preview card (plus the whole app chrome,
  * since MainActivity themes from the same state) updates immediately.
- * Values are validated/persisted by the Rust settings module via
- * RustBridge.themeSet when the core is linked.
+ * Every control writes through updateTheme and is persisted by the
+ * ViewModel; there is no separate apply step.
  */
 @Composable
 fun ThemeEditorScreen(state: AppState, viewModel: AppViewModel) {
@@ -55,7 +55,7 @@ fun ThemeEditorScreen(state: AppState, viewModel: AppViewModel) {
             .padding(horizontal = 16.dp),
     ) {
         Spacer(Modifier.height(8.dp))
-        ThemePreviewCard(theme)
+        ThemePreviewCard(theme, state)
 
         SectionHeader("Mode")
         SettingSelector(
@@ -70,8 +70,6 @@ fun ThemeEditorScreen(state: AppState, viewModel: AppViewModel) {
             "True black background for OLED screens",
             theme.amoled,
         ) { v -> update { it.copy(amoled = v, mode = if (v) ThemeMode.AMOLED else ThemeMode.DARK) } }
-        SettingToggle("Dynamic color", "Use wallpaper-derived accent (Android 12+)",
-            theme.dynamicColor) { v -> update { it.copy(dynamicColor = v) } }
 
         SectionHeader("Accent color")
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -163,11 +161,14 @@ fun ThemeEditorScreen(state: AppState, viewModel: AppViewModel) {
         Spacer(Modifier.height(16.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Button(
-                onClick = { viewModel.updateTheme { it } },
+                onClick = { viewModel.setStatus("Theme is applied live and saved") },
                 modifier = Modifier.weight(1f),
             ) { Text("Save theme") }
             OutlinedButton(
-                onClick = { viewModel.updateTheme { ThemeSettings() } },
+                onClick = {
+                    viewModel.updateTheme { ThemeSettings() }
+                    viewModel.setStatus("Theme reset to default")
+                },
                 modifier = Modifier.weight(1f),
             ) { Text("Reset to default") }
         }
@@ -177,7 +178,7 @@ fun ThemeEditorScreen(state: AppState, viewModel: AppViewModel) {
 
 /** Mini browser mock that reflects every theme value live. */
 @Composable
-private fun ThemePreviewCard(theme: ThemeSettings) {
+private fun ThemePreviewCard(theme: ThemeSettings, state: AppState) {
     val tokens = tokensFor(theme)
     val brush = wallpaperBrush(theme.wallpaperPreset)
     Box(
@@ -193,16 +194,25 @@ private fun ThemePreviewCard(theme: ThemeSettings) {
     ) {
         Column(Modifier.fillMaxSize()) {
             if (theme.toolbarPlacement == ToolbarPlacement.TOP) {
-                PreviewToolbar(tokens)
+                PreviewToolbar(tokens, state.tabs.size)
                 Spacer(Modifier.height(12.dp))
             }
-            Text("09:41", fontSize = 34.sp, fontWeight = FontWeight.Light,
-                color = tokens.onBackground)
+            Text(
+                java.time.LocalTime.now()
+                    .format(java.time.format.DateTimeFormatter.ofPattern("HH:mm")),
+                fontSize = 34.sp, fontWeight = FontWeight.Light,
+                color = tokens.onBackground,
+            )
             Text("Preview — ${theme.wallpaperPreset}",
                 fontSize = 12.sp, color = tokens.onBackground.copy(alpha = 0.65f))
             Spacer(Modifier.height(14.dp))
+            // Real shortcut initials (bookmarks/history), BeeRoom fallback.
+            val initials = (state.bookmarks.map { it.title } +
+                state.history.map { it.title })
+                .mapNotNull { it.trim().take(1).uppercase().ifBlank { null } }
+                .distinct().take(4).ifEmpty { listOf("B") }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                repeat(4) { i ->
+                initials.forEach { letter ->
                     Box(
                         Modifier.size(52.dp)
                             .clip(RoundedCornerShape(tokens.cornerRadiusDp.dp))
@@ -211,20 +221,20 @@ private fun ThemePreviewCard(theme: ThemeSettings) {
                                 RoundedCornerShape(tokens.cornerRadiusDp.dp)),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text("${'A' + i}", color = tokens.accent, fontWeight = FontWeight.Bold)
+                        Text(letter, color = tokens.accent, fontWeight = FontWeight.Bold)
                     }
                 }
             }
             Spacer(Modifier.weight(1f))
             if (theme.toolbarPlacement == ToolbarPlacement.BOTTOM) {
-                PreviewToolbar(tokens)
+                PreviewToolbar(tokens, state.tabs.size)
             }
         }
     }
 }
 
 @Composable
-private fun PreviewToolbar(tokens: BeeRoomTokens) {
+private fun PreviewToolbar(tokens: BeeRoomTokens, tabCount: Int) {
     Row(
         Modifier.fillMaxWidth().height(44.dp)
             .clip(RoundedCornerShape(22.dp))
@@ -242,7 +252,7 @@ private fun PreviewToolbar(tokens: BeeRoomTokens) {
             Modifier.size(22.dp).clip(CircleShape).background(tokens.accent),
             contentAlignment = Alignment.Center,
         ) {
-            Text("3", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.Black)
+            Text("$tabCount", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.Black)
         }
     }
 }

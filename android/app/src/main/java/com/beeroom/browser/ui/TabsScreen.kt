@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -21,6 +22,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExtendedFloatingActionButton
@@ -30,6 +32,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -44,10 +47,9 @@ import androidx.compose.ui.unit.sp
 import com.beeroom.browser.core.TabUi
 
 /**
- * Visual tab manager: 2-column preview grid, group filter chips,
- * private/pinned/active badges, close + new (normal/private) actions.
- * Thumbnails come from Chromium tab snapshots once the engine links;
- * cards show an honest preview placeholder until then.
+ * Visual tab manager: 2-column card grid (real favicon-letter/title/host
+ * preview from tab data), group filter chips, private/pinned/active
+ * badges, close + new (normal/private), and recently-closed reopen.
  */
 @Composable
 fun TabsScreen(state: AppState, viewModel: AppViewModel) {
@@ -83,7 +85,6 @@ fun TabsScreen(state: AppState, viewModel: AppViewModel) {
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.65f),
                 )
-                SampleDataBadge(state.usingSampleData)
             }
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -102,7 +103,7 @@ fun TabsScreen(state: AppState, viewModel: AppViewModel) {
             }
             Spacer(Modifier.height(12.dp))
 
-            if (visible.isEmpty()) {
+            if (visible.isEmpty() && state.recentlyClosed.isEmpty()) {
                 EmptyState("No tabs here", "Open a new tab to get started.")
             } else {
                 LazyVerticalGrid(
@@ -134,9 +135,42 @@ fun TabsScreen(state: AppState, viewModel: AppViewModel) {
                             TabCard(
                                 tab = tab,
                                 active = tab.id == state.activeTabId,
+                                compact = state.settings.compactTabs,
                                 onSelect = { viewModel.selectTab(tab.id) },
                                 onClose = { viewModel.closeTab(tab.id) },
+                                onTogglePin = { viewModel.setTabPinned(tab.id, !tab.isPinned) },
                             )
+                        }
+                    }
+                    if (state.recentlyClosed.isNotEmpty()) {
+                        item(span = { GridItemSpan(2) }, key = "recently-closed-header") {
+                            Text(
+                                "RECENTLY CLOSED",
+                                fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(top = 10.dp),
+                            )
+                        }
+                        items(state.recentlyClosed, key = { "closed-${it.id}" }) { closed ->
+                            GlassCard(
+                                modifier = Modifier.fillMaxWidth(),
+                                onClick = { viewModel.reopenClosedTab(closed) },
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    FaviconCircle(closed.title.ifBlank { hostOf(closed.url) }, sizeDp = 32)
+                                    Spacer(Modifier.width(10.dp))
+                                    Column(Modifier.weight(1f)) {
+                                        Text(closed.title.ifBlank { closed.url },
+                                            maxLines = 1, fontWeight = FontWeight.Medium, fontSize = 13.sp)
+                                        Text(closed.url, maxLines = 1, fontSize = 11.sp,
+                                            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.55f))
+                                    }
+                                }
+                                TextButton(onClick = { viewModel.reopenClosedTab(closed) }) {
+                                    Icon(Icons.Filled.Restore, contentDescription = null)
+                                    Text(" Reopen")
+                                }
+                            }
                         }
                     }
                     item(span = { GridItemSpan(2) }) { Spacer(Modifier.height(84.dp)) }
@@ -147,7 +181,10 @@ fun TabsScreen(state: AppState, viewModel: AppViewModel) {
 }
 
 @Composable
-private fun TabCard(tab: TabUi, active: Boolean, onSelect: () -> Unit, onClose: () -> Unit) {
+private fun TabCard(
+    tab: TabUi, active: Boolean, compact: Boolean,
+    onSelect: () -> Unit, onClose: () -> Unit, onTogglePin: () -> Unit,
+) {
     val tokens = LocalBeeRoomTokens.current
     val borderColor = if (active) tokens.accent
     else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.12f)
@@ -157,34 +194,45 @@ private fun TabCard(tab: TabUi, active: Boolean, onSelect: () -> Unit, onClose: 
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surface.copy(alpha = tokens.glassAlpha),
         ),
-        modifier = Modifier.fillMaxWidth().height(196.dp)
+        modifier = Modifier.fillMaxWidth().height(if (compact) 158.dp else 196.dp)
             .border(if (active) 2.dp else 1.dp, borderColor, RoundedCornerShape(tokens.cornerRadiusDp.dp)),
     ) {
         Column(Modifier.padding(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 FaviconCircle(tab.title, sizeDp = 30)
                 Spacer(Modifier.weight(1f))
-                if (tab.isPinned) {
-                    Icon(Icons.Filled.PushPin, contentDescription = "Pinned",
-                        tint = MaterialTheme.colorScheme.primary)
+                IconButton(onClick = onTogglePin) {
+                    Icon(
+                        Icons.Filled.PushPin,
+                        contentDescription = if (tab.isPinned) "Unpin tab" else "Pin tab",
+                        tint = if (tab.isPinned) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.35f),
+                    )
                 }
                 IconButton(onClick = onClose) {
                     Icon(Icons.Filled.Close, contentDescription = "Close tab")
                 }
             }
-            // Preview placeholder: replaced by the Chromium snapshot bitmap
-            // (tab.thumbnailKey) when the engine is linked.
+            // Real-data preview: favicon letter + host of the actual tab.
             Box(
-                Modifier.fillMaxWidth().height(64.dp)
+                Modifier.fillMaxWidth().height(if (compact) 40.dp else 64.dp)
                     .clip(RoundedCornerShape(12.dp))
                     .background(MaterialTheme.colorScheme.background.copy(alpha = 0.55f)),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(
-                    if (tab.thumbnailKey != null) "Preview" else "Preview after engine link",
-                    fontSize = 10.sp,
-                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.5f),
-                )
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        tab.title.trim().take(1).uppercase()
+                            .ifBlank { hostOf(tab.url).take(1).uppercase() }.ifBlank { "?" },
+                        fontSize = 22.sp, fontWeight = FontWeight.Bold,
+                        color = tokens.accent,
+                    )
+                    Text(
+                        hostOf(tab.url).ifBlank { tab.url },
+                        fontSize = 10.sp, maxLines = 1,
+                        color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f),
+                    )
+                }
             }
             Spacer(Modifier.height(8.dp))
             Text(
