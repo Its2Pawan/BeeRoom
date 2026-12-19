@@ -36,11 +36,13 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,13 +54,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.beeroom.browser.core.ToolbarPlacement
 import com.beeroom.browser.engine.ChromiumEngine
+import com.beeroom.browser.engine.LightEngine
 
 /**
  * Browser chrome: content view + glass address bar (top or bottom per
  * theme settings) + overflow menu into every power screen.
- * The content area hosts the Chromium view via AndroidView once the
- * engine is linked; until then it shows an honest placeholder.
- * This is deliberately NOT a WebView.
+ * Light mode (default): real browsing via WebView, labeled as such.
+ * Chromium (full) mode: honest not-linked placeholder until the
+ * fork build is linked.
  */
 @Composable
 fun BrowserScreen(
@@ -73,6 +76,22 @@ fun BrowserScreen(
     val toolbarBottom = state.theme.toolbarPlacement == ToolbarPlacement.BOTTOM
     val tokens = LocalBeeRoomTokens.current
     val isBookmarked = state.bookmarks.any { it.url == tab?.url }
+    var progress by remember { mutableStateOf(100) }
+    var desktopMode by remember { mutableStateOf(state.settings.desktopModeDefault) }
+
+    // Live page state from Light engine: address bar, title, progress.
+    LaunchedEffect(engine) {
+        (engine as? LightEngine)?.onPageChanged =
+            { id, url, title, prog, _, _ ->
+                if (id == tabId) {
+                    progress = prog
+                    if (url.isNotBlank()) {
+                        address = url
+                        viewModel.updateTabPage(id, url, title)
+                    }
+                }
+            }
+    }
 
     val toolbar: @Composable () -> Unit = {
         Surface(
@@ -158,6 +177,13 @@ fun BrowserScreen(
                         item("Privacy center", { Icon(Icons.Filled.Security, contentDescription = null) }) {
                             viewModel.navigate(Screen.Privacy)
                         }
+                        item(
+                            if (desktopMode) "Desktop mode: ON" else "Desktop mode: OFF",
+                            { Icon(Icons.Filled.Language, contentDescription = null) },
+                        ) {
+                            desktopMode = !desktopMode
+                            engine?.setDesktopMode(tabId, desktopMode)
+                        }
                         item("Settings", { Icon(Icons.Filled.Settings, contentDescription = null) }) {
                             viewModel.navigate(Screen.Settings)
                         }
@@ -170,10 +196,20 @@ fun BrowserScreen(
     Column(Modifier.fillMaxSize()) {
         if (!toolbarBottom) toolbar()
         if (engine != null) {
-            AndroidView(
-                factory = { engine.createContentView(tabId) },
-                modifier = Modifier.fillMaxWidth().weight(1f),
-            )
+            Column(Modifier.fillMaxWidth().weight(1f)) {
+                if (progress in 1..99) {
+                    LinearProgressIndicator(
+                        progress = { progress / 100f },
+                        modifier = Modifier.fillMaxWidth(),
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                AndroidView(
+                    factory = { engine.createContentView(tabId) },
+                    update = { tab?.url?.let { engine.loadUrl(tabId, it) } },
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
         } else {
             Column(
                 Modifier.fillMaxWidth().weight(1f).padding(24.dp),
@@ -199,14 +235,11 @@ fun BrowserScreen(
                     )
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        "Build it on the VPS with scripts/build-chromium.sh. " +
-                            "BeeRoom does not fall back to WebView, so this page " +
-                            "cannot render until the fork build is linked. " +
-                            "Navigation, tabs, bookmarks and settings above are fully live UI.",
+                        "Chromium (full) mode needs the fork build from the VPS " +
+                            "(scripts/build-chromium.sh). Switch to Light mode in " +
+                            "Settings > Browser > Engine to browse right now.",
                         color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.65f),
                     )
-                    Spacer(Modifier.height(10.dp))
-                    SampleDataBadge(state.usingSampleData)
                 }
             }
         }

@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- BeeRoom logo: bee in a browser window, sky blue + white.
+     Vector so it stays sharp at every density (minSdk 26). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#FFFFFF" android:pathData="M25,26 h58 a7,7 0 0,1 7,7 v44 a7,7 0 0,1 -7,7 h-58 a7,7 0 0,1 -7,-7 v-44 a7,7 0 0,1 7,-7 z"/>
+    <path android:fillColor="#E3F2FD" android:pathData="M25,26 h58 a7,7 0 0,1 7,7 v-1 a7,7 0 0,1 -7,7 h-58 a7,7 0 0,1 -7,-7 v1 a7,7 0 0,1 7,-7 z"/>
+    <path android:fillColor="#2E9BE6" android:pathData="M22.6,32.5 a2.4,2.4 0 1,0 4.8,0 a2.4,2.4 0 1,0 -4.8,0"/>
+    <path android:fillColor="#7EC8F7" android:pathData="M29.6,32.5 a2.4,2.4 0 1,0 4.8,0 a2.4,2.4 0 1,0 -4.8,0"/>
+    <path android:fillColor="#FFC107" android:pathData="M36.6,32.5 a2.4,2.4 0 1,0 4.8,0 a2.4,2.4 0 1,0 -4.8,0"/>
+    <path android:fillColor="#FFFFFF" android:pathData="M49.7,29.8 h30.6 a2.7,2.7 0 0,1 2.7,2.7 v0.0 a2.7,2.7 0 0,1 -2.7,2.7 h-30.6 a2.7,2.7 0 0,1 -2.7,-2.7 v-0.0 a2.7,2.7 0 0,1 2.7,-2.7 z"/>
+    <path android:fillColor="#BFE6FF" android:pathData="M28,50 a12,8 0 1,0 24,0 a12,8 0 1,0 -24,0"/>
+    <path android:fillColor="#BFE6FF" android:pathData="M56,50 a12,8 0 1,0 24,0 a12,8 0 1,0 -24,0"/>
+    <path android:fillColor="#FFC107" android:pathData="M38,66 a16,17 0 1,0 32,0 a16,17 0 1,0 -32,0"/>
+    <path android:fillColor="#0B2A3F" android:pathData="M42.7,60 h22.6 a2.7,2.7 0 0,1 2.7,2.7 v0.09999999999999964 a2.7,2.7 0 0,1 -2.7,2.7 h-22.6 a2.7,2.7 0 0,1 -2.7,-2.7 v-0.09999999999999964 a2.7,2.7 0 0,1 2.7,-2.7 z"/>
+    <path android:fillColor="#0B2A3F" android:pathData="M43.7,70 h20.6 a2.7,2.7 0 0,1 2.7,2.7 v0.09999999999999964 a2.7,2.7 0 0,1 -2.7,2.7 h-20.6 a2.7,2.7 0 0,1 -2.7,-2.7 v-0.09999999999999964 a2.7,2.7 0 0,1 2.7,-2.7 z"/>
+    <path android:fillColor="#FFD54D" android:pathData="M45,51 a9,9 0 1,0 18,0 a9,9 0 1,0 -18,0"/>
+    <path android:fillColor="#0B2A3F" android:pathData="M48.8,50 a1.7,1.7 0 1,0 3.4,0 a1.7,1.7 0 1,0 -3.4,0"/>
+    <path android:fillColor="#0B2A3F" android:pathData="M55.8,50 a1.7,1.7 0 1,0 3.4,0 a1.7,1.7 0 1,0 -3.4,0"/>
+    <path android:fillColor="#2E9BE6" android:pathData="M42.4,38 a2.6,2.6 0 1,0 5.2,0 a2.6,2.6 0 1,0 -5.2,0"/>
+    <path android:fillColor="#2E9BE6" android:pathData="M60.4,38 a2.6,2.6 0 1,0 5.2,0 a2.6,2.6 0 1,0 -5.2,0"/>
+    <path android:strokeColor="#0B2A3F" android:strokeWidth="1.8"
+        android:pathData="M49,44 L45.5,39"/>
+    <path android:strokeColor="#0B2A3F" android:strokeWidth="1.8"
+        android:pathData="M59,44 L62.5,39"/>
+    <path android:strokeColor="#0B2A3F" android:strokeWidth="1.4"
+        android:fillColor="#00000000"
+        android:pathData="M50,54 a4.5,4.5 0 0,0 8,0"/>
+</vector>

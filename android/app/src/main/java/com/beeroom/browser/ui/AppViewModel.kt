@@ -103,6 +103,19 @@ class AppViewModel : ViewModel() {
     private fun hostOf(url: String): String =
         url.removePrefix("https://").removePrefix("http://").substringBefore('/')
 
+    /** Live page state from the engine (url/title after navigation). */
+    fun updateTabPage(tabId: Long, url: String, title: String) {
+        if (url.isBlank()) return
+        _state.update { s ->
+            s.copy(tabs = s.tabs.map {
+                if (it.id == tabId) it.copy(
+                    url = url,
+                    title = title.ifBlank { hostOf(url) },
+                ) else it
+            })
+        }
+    }
+
     // ---------------------------------------------------------------- tabs
     fun newTab(private: Boolean = false) {
         val tab = TabUi(newId(), if (private) "Private tab" else "New tab",

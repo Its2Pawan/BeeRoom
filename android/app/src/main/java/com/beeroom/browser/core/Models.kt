@@ -180,7 +180,7 @@ enum class EngineMode(val label: String, val description: String) {
     ),
     LIGHT(
         "Light / without Chromium",
-        "Prebuilt/system engine, low RAM. Not full Chromium: " +
+        "WebView engine, browsing works now, low RAM. Not full Chromium: " +
             "no Chromium extensions or DevTools",
     ),
 }
@@ -192,7 +192,7 @@ data class SettingsState(
     val compactTabs: Boolean = false,
     val fontScale: Float = 1.0f,
     // browser
-    val engineMode: EngineMode = EngineMode.CHROMIUM_FULL,
+    val engineMode: EngineMode = EngineMode.LIGHT, // default: browsing works on first open
     val restoreSession: Boolean = true,
     val openLinksInNewTab: Boolean = false,
     val desktopModeDefault: Boolean = false,
@@ -248,14 +248,15 @@ data class SettingsState(
 enum class ThemeMode { AMOLED, DARK, LIGHT, SYSTEM }
 
 data class ThemeSettings(
-    val mode: ThemeMode = ThemeMode.AMOLED,
-    val amoled: Boolean = true,
-    /** ARGB accent, e.g. 0xFFFFC107. Stored as Long for JSON round-trip. */
-    val accentArgb: Long = 0xFFFFC107,
+    // Default theme: white + sky blue (Boss's choice). AMOLED/dark stay options.
+    val mode: ThemeMode = ThemeMode.LIGHT,
+    val amoled: Boolean = false,
+    /** ARGB accent (sky blue #2E9BE6). Stored as Long for JSON round-trip. */
+    val accentArgb: Long = 0xFF2E9BE6,
     val glassBlurDp: Float = 18f,
     val glassTransparency: Float = 0.35f,
     val cornerRadiusDp: Float = 20f,
-    val wallpaperPreset: String = "Midnight gradient",
+    val wallpaperPreset: String = "Sky blue",
     val toolbarPlacement: ToolbarPlacement = ToolbarPlacement.BOTTOM,
     val dynamicColor: Boolean = false,
 )

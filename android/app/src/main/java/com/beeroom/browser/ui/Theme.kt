@@ -17,7 +17,7 @@ import com.beeroom.browser.core.ThemeMode
 import com.beeroom.browser.core.ThemeSettings
 
 /**
- * Premium black/white design tokens. Mirrors ui/themes/default.toml;
+ * White + sky blue default design tokens (AMOLED/dark optional). Mirrors ui/themes/default.toml;
  * the theme editor writes values the Rust settings module validates.
  * [BeeRoomThemeMode] is kept for source compatibility; new code uses
  * [ThemeMode] / [ThemeSettings] from core.
@@ -36,11 +36,13 @@ data class BeeRoomTokens(
 )
 
 val LocalBeeRoomTokens = staticCompositionLocalOf {
-    tokensFor(BeeRoomThemeMode.AMOLED)
+    tokensFor(BeeRoomThemeMode.LIGHT)
 }
 
 /** Accent swatches offered by the theme editor. */
 val AccentSwatches: List<Pair<String, Color>> = listOf(
+    "Sky blue" to Color(0xFF2E9BE6),
+    "Light sky" to Color(0xFF7EC8F7),
     "Bee amber" to Color(0xFFFFC107),
     "Pure white" to Color.White,
     "Ice blue" to Color(0xFF4FC3F7),
@@ -53,6 +55,9 @@ val AccentSwatches: List<Pair<String, Color>> = listOf(
 
 /** Gradient wallpaper presets (name -> brush). Applied on start page. */
 fun wallpaperBrush(preset: String): Brush? = when (preset) {
+    "Sky blue" -> Brush.verticalGradient(
+        listOf(Color(0xFFFFFFFF), Color(0xFFE3F2FD), Color(0xFFBFE6FF)),
+    )
     "Midnight gradient" -> Brush.verticalGradient(
         listOf(Color(0xFF000000), Color(0xFF10131F), Color(0xFF1A1207)),
     )
@@ -72,11 +77,11 @@ fun wallpaperBrush(preset: String): Brush? = when (preset) {
 }
 
 val WallpaperPresets = listOf(
-    "None", "Midnight gradient", "Amber dusk", "Ocean glass",
+    "Sky blue", "None", "Midnight gradient", "Amber dusk", "Ocean glass",
     "Violet nebula", "Paper light",
 )
 
-fun tokensFor(mode: BeeRoomThemeMode, accent: Color = Color.White): BeeRoomTokens =
+fun tokensFor(mode: BeeRoomThemeMode, accent: Color = Color(0xFF2E9BE6)): BeeRoomTokens =
     when (mode) {
         BeeRoomThemeMode.AMOLED -> BeeRoomTokens(
             background = Color.Black, surface = Color(0xFF0A0A0A),
@@ -87,10 +92,11 @@ fun tokensFor(mode: BeeRoomThemeMode, accent: Color = Color.White): BeeRoomToken
             onBackground = Color(0xFFF5F5F5), accent = accent, glassAlpha = 0.60f,
         )
         BeeRoomThemeMode.LIGHT -> BeeRoomTokens(
-            background = Color.White, surface = Color(0xFFF4F4F4),
-            onBackground = Color(0xFF111111),
-            accent = if (accent == Color.White) Color(0xFF111111) else accent,
-            glassAlpha = 0.70f,
+            // White + sky blue (default theme)
+            background = Color.White, surface = Color(0xFFF2F9FE),
+            onBackground = Color(0xFF0B2A3F),
+            accent = if (accent == Color.White) Color(0xFF2E9BE6) else accent,
+            glassAlpha = 0.75f,
         )
     }
 
@@ -118,8 +124,8 @@ fun tokensFor(settings: ThemeSettings): BeeRoomTokens {
 
 @Composable
 fun BeeRoomTheme(
-    mode: BeeRoomThemeMode = BeeRoomThemeMode.AMOLED,
-    accent: Color = Color.White,
+    mode: BeeRoomThemeMode = BeeRoomThemeMode.LIGHT,
+    accent: Color = Color(0xFF2E9BE6),
     content: @Composable () -> Unit,
 ) {
     BeeRoomTheme(tokens = tokensFor(mode, accent), light = mode == BeeRoomThemeMode.LIGHT, content = content)
@@ -140,8 +146,12 @@ private fun BeeRoomTheme(
     val scheme = if (light) {
         lightColorScheme(
             background = tokens.background, surface = tokens.surface,
+            surfaceVariant = Color(0xFFE3F2FD),
             onBackground = tokens.onBackground, onSurface = tokens.onBackground,
-            primary = tokens.accent,
+            primary = tokens.accent, onPrimary = Color.White,
+            primaryContainer = Color(0xFFBFE6FF),
+            onPrimaryContainer = Color(0xFF0B2A3F),
+            secondary = Color(0xFF7EC8F7),
         )
     } else {
         darkColorScheme(

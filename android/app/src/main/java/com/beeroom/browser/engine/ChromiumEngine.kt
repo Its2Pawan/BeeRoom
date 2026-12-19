@@ -1,15 +1,24 @@
 package com.beeroom.browser.engine
 
+import android.annotation.SuppressLint
+import android.content.Context
 import android.view.View
+import android.webkit.CookieManager
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
 
 /**
  * Engine boundary. The implementation arrives with the Chromium fork
  * (Phase 2, built on the VPS): it wraps Chromium Android's tab/content
  * view APIs from our patched tree.
  *
- * This is deliberately NOT an Android WebView wrapper. Until the fork
- * build exists there is no implementation, and the UI must say so
- * instead of faking browsing. See docs/ARCHITECTURE.md §2.
+ * Chromium (full) mode uses the fork implementation (Phase 2, VPS).
+ * Light mode ([LightEngine]) is the explicit user-chosen WebView
+ * engine and is the default so browsing works immediately.
+ * See docs/ARCHITECTURE.md §2.
  */
 interface ChromiumEngine {
     /** Create the native content view for a tab. */
@@ -36,31 +45,118 @@ interface ChromiumEngine {
 }
 
 /**
- * Light mode engine (without Chromium): wraps a prebuilt / system
- * engine so BeeRoom can build and run on low-RAM machines.
- * HONEST LABEL: this is NOT full Chromium — no Chromium extensions,
- * no DevTools CDP, no proxy-in-engine. Until a prebuilt engine is
- * linked it fails loudly, same as [UnavailableEngine]; it never
- * pretends to be the Chromium fork. User picks the mode in
- * Settings > Browser > Engine.
+ * Light mode engine (without Chromium): Android WebView, explicitly
+ * chosen by the user in Settings > Browser > Engine. This is the
+ * DEFAULT mode so browsing works on first open and on low-RAM
+ * machines. HONEST LABEL: this is NOT BeeRoom's Chromium fork —
+ * no Chromium extensions, no DevTools CDP, no proxy-in-engine.
+ * The UI labels it "Light / without Chromium" everywhere.
  */
-class LightEngine : ChromiumEngine {
-    private fun fail(): Nothing =
-        throw IllegalStateException(
-            "Light engine (without Chromium) not linked yet. " +
-                "Link a prebuilt/system engine, or switch to " +
-                "Chromium (full) in Settings > Browser > Engine."
-        )
+class LightEngine(private val context: Context) : ChromiumEngine {
 
-    override fun createContentView(tabId: Long): View = fail()
-    override fun loadUrl(tabId: Long, url: String) = fail()
-    override fun goBack(tabId: Long) = fail()
-    override fun goForward(tabId: Long) = fail()
-    override fun reload(tabId: Long) = fail()
-    override fun stop(tabId: Long) = fail()
-    override fun setDesktopMode(tabId: Long, enabled: Boolean) = fail()
-    override fun findInPage(tabId: Long, query: String) = fail()
-    override fun setProxy(proxyServer: String?, pacUrl: String?) = fail()
+    /** Page state callback: tabId, url, title, progress 0..100, canBack, canForward. */
+    var onPageChanged: ((Long, String, String, Int, Boolean, Boolean) -> Unit)? = null
+
+    private val views = mutableMapOf<Long, WebView>()
+    private val lastRequested = mutableMapOf<Long, String>()
+    private var desktopMode = false
+
+    private fun notify(tabId: Long, view: WebView, progress: Int = 100) {
+        onPageChanged?.invoke(
+            tabId, view.url ?: "", view.title ?: "", progress,
+            view.canGoBack(), view.canGoForward(),
+        )
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    override fun createContentView(tabId: Long): View =
+        views.getOrPut(tabId) {
+            WebView(context).apply {
+                layoutParams = android.view.ViewGroup.LayoutParams(
+                    android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                    android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                )
+                settings.apply {
+                    javaScriptEnabled = true
+                    domStorageEnabled = true
+                    databaseEnabled = true
+                    loadWithOverviewMode = true
+                    useWideViewPort = true
+                    builtInZoomControls = true
+                    displayZoomControls = false
+                    setSupportZoom(true)
+                    mediaPlaybackRequiresUserGesture = true
+                    mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                    cacheMode = WebSettings.LOAD_DEFAULT
+                }
+                CookieManager.getInstance().setAcceptThirdPartyCookies(this, false)
+                webViewClient = object : WebViewClient() {
+                    override fun shouldOverrideUrlLoading(
+                        view: WebView, request: WebResourceRequest,
+                    ): Boolean = false // stay inside BeeRoom
+
+                    override fun onPageFinished(view: WebView, url: String) =
+                        notify(tabId, view)
+
+                    override fun doUpdateVisitedHistory(
+                        view: WebView, url: String, isReload: Boolean,
+                    ) = notify(tabId, view)
+                }
+                webChromeClient = object : WebChromeClient() {
+                    override fun onProgressChanged(view: WebView, newProgress: Int) =
+                        notify(tabId, view, newProgress)
+
+                    override fun onReceivedTitle(view: WebView, title: String?) =
+                        notify(tabId, view)
+                }
+                applyDesktopMode(this)
+            }
+        }
+
+    private fun applyDesktopMode(view: WebView) {
+        view.settings.userAgentString = if (desktopMode) {
+            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 " +
+                "(KHTML, like Gecko) Chrome/131.0 Safari/537.36 BeeRoom/0.1"
+        } else {
+            null // system default mobile UA
+        }
+        view.settings.loadWithOverviewMode = desktopMode
+        view.settings.useWideViewPort = desktopMode
+    }
+
+    override fun loadUrl(tabId: Long, url: String) {
+        if (url.isBlank() || url.startsWith("beeroom://")) return
+        val view = views[tabId] ?: return
+        if (lastRequested[tabId] == url || view.url == url) return
+        lastRequested[tabId] = url
+        view.loadUrl(url)
+    }
+
+    override fun goBack(tabId: Long) {
+        views[tabId]?.takeIf { it.canGoBack() }?.goBack()
+    }
+
+    override fun goForward(tabId: Long) {
+        views[tabId]?.takeIf { it.canGoForward() }?.goForward()
+    }
+
+    override fun reload(tabId: Long) { views[tabId]?.reload() }
+
+    override fun stop(tabId: Long) { views[tabId]?.stopLoading() }
+
+    override fun setDesktopMode(tabId: Long, enabled: Boolean) {
+        desktopMode = enabled
+        views.values.forEach { applyDesktopMode(it); it.reload() }
+    }
+
+    override fun findInPage(tabId: Long, query: String) {
+        views[tabId]?.findAllAsync(query)
+    }
+
+    /** Honest no-op: WebView has no per-app proxy API. Proxy applies
+     *  only in Chromium (full) mode; the UI says so. */
+    override fun setProxy(proxyServer: String?, pacUrl: String?) = Unit
+
     override fun devToolsEndpoint(): String? = null
 }
 
