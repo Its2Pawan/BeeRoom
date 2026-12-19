@@ -1,0 +1,92 @@
+BeeRoom patch 0005 — Download manager hooks
+============================================
+STATUS: NOT COMPILED / PLACEHOLDER — PATCH PLAN ONLY.
+Never applied or compiled. scripts/build-chromium.sh skips placeholder
+patches. Download *metadata/state* model lives in
+rust-core/src/downloads.rs; this patch hooks Chromium's real download
+engine to that model and to the Compose downloads UI.
+
+Origin / licence: BeeRoom-original plan (BSD-3-Clause).
+
+Goal
+----
+Route Chromium downloads through BeeRoom's UI and policy: download
+prompt (filename, size, destination), progress with pause/resume/
+cancel, dangerous-file warnings, open/share after completion,
+history of downloads persisted via the Rust core, and the
+chrome.downloads extension API (Phase B) backed by the same engine.
+Downloads must survive process death (Android kills background apps)
+and resume or fail honestly — never show "complete" for a partial file.
+
+Target Chromium files (verify on the pinned branch)
+---------------------------------------------------
+- chrome/browser/download/download_manager_impl.cc
+- components/download/internal/background_service/... 
+    Background download service (resumable, survives restart).
+- components/download/public/common/download_item.h
+    State machine: in_progress / complete / cancelled / interrupted,
+    danger types, resume support.
+- chrome/browser/download/android/download_controller_android.cc
+    Android-specific controller: notification, destination handling.
+- chrome/android/java/src/org/chromium/chrome/browser/download/...
+    Java download UI/notification layer BeeRoom replaces or wraps.
+- chrome/browser/extensions/api/downloads/downloads_api.cc
+    chrome.downloads implementation (Phase B, needs patch 0002).
+- net/url_request / services/network download paths
+    Mostly untouched; Chromium does the transfer.
+
+What change is needed
+---------------------
+1. Observer bridge (JNI): DownloadItem created/updated/removed events
+   -> Kotlin -> Rust downloads module (state machine already modelled:
+   progress, speed, pause/resume/cancel). UI renders Rust state;
+   Chromium remains the transfer engine of record.
+2. Destination policy: default to app-visible Downloads collection via
+   MediaStore (scoped storage — no broad storage permission), user-
+   chosen folder via SAF as an option. Filename sanitisation +
+   de-duplication ("file (1).pdf") handled once, in one place.
+3. Danger handling: keep Chromium danger types (executable, uncommon,
+   malicious-if-Safe-Browsing-on); without Safe Browsing keys the UI
+   must say checks are local-only. Never auto-open downloaded files.
+4. Notifications: progress notification with pause/cancel actions;
+   completion notification opens the file via FileProvider intent.
+5. Resume: honour DownloadItem resume (Range requests); if server
+   does not support resume, restart cleanly and tell the user.
+6. Private mode: downloads from private tabs are allowed but leave no
+   history entry; file itself is the user's responsibility — warn once.
+7. chrome.downloads (Phase B): map API calls onto the same manager;
+   onChanged events from the same observer bridge.
+
+Reference approach
+------------------
+- Kiwi: full download manager UI on Chromium Android; UX reference.
+- Bromite/Cromite: download prompt + dangerous-file handling tweaks;
+  GPL reference only.
+- Desktop Chrome: DownloadItem state machine semantics are the spec;
+  BeeRoom UI must not invent states Chromium cannot be in.
+
+Risk / rebase notes
+-------------------
+- Medium-low risk. Download internals are mature; Android controller
+  and MediaStore/scoped-storage rules change with Android versions
+  more than with Chromium milestones.
+- Process-death resume is the fiddly part: test by force-stopping
+  mid-download on a real device, not just the emulator.
+- Large files + metered connections: add "Wi-Fi only" pause policy
+  hook now, even if UI ships later.
+
+Verification (when real)
+-------------------------
+- Download small + large file; pause/resume/cancel each work.
+- Kill app mid-download; reopen: state is truthful, resume works.
+- Duplicate filename, no-extension file, .apk danger prompt.
+- Private-tab download leaves no history entry.
+- chrome.downloads search/download from a test extension (Phase B).
+
+--- stub diff skeleton (illustrative only, will not apply) ---
+diff --git a/chrome/browser/download/android/download_controller_android.cc b/chrome/browser/download/android/download_controller_android.cc
+--- a/chrome/browser/download/android/download_controller_android.cc
++++ b/chrome/browser/download/android/download_controller_android.cc
+@@
+ // TODO(beeroom-0005): forward DownloadItem events over JNI to BeeRoom
+ // UI/Rust state; MediaStore destination policy; danger prompts kept.
