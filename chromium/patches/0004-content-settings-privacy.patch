@@ -1,0 +1,101 @@
+BeeRoom patch 0004 — Content settings & privacy defaults bridge
+================================================================
+STATUS: NOT COMPILED / PLACEHOLDER — PATCH PLAN ONLY.
+Never applied or compiled. scripts/build-chromium.sh skips placeholder
+patches. Policy defaults live in config/permissions.toml and the Rust
+privacy module; this patch is the enforcement bridge into Chromium.
+
+Origin / licence: BeeRoom-original plan (BSD-3-Clause). Bromite/Cromite
+privacy patches are GPL-3.0 — reference for *what* to default, never
+copy hunks without relicensing.
+
+Goal
+----
+Expose Chromium's ContentSettings / HostContentSettingsMap to the
+BeeRoom UI + Rust policy layer, with privacy-first defaults:
+third-party cookies blocked, tracking protection on, HTTPS-only mode,
+site permissions (camera/mic/location/notifications/popups) = ask,
+per-site overrides, and a working clear-data path. Also strip or
+disable Google-service dependencies that phone home by default
+(variations/field trials, UMA, Safe Browsing without keys — see below).
+
+Target Chromium files (verify on the pinned branch)
+---------------------------------------------------
+- components/content_settings/core/browser/host_content_settings_map.cc
+- components/content_settings/core/common/content_settings_types.h
+    The settings enum: cookies, javascript, popups, geolocation,
+    notifications, media stream, etc.
+- chrome/browser/content_settings/...
+    Default-setting providers and per-host rules wiring.
+- chrome/browser/privacy/... , chrome/browser/browsing_data/...
+    Clear browsing data machinery (history, cookies, cache, storage).
+- net/cookies/cookie_settings.cc, services/network/cookie_manager.cc
+    Third-party cookie blocking enforcement point.
+- chrome/browser/ssl/https_only_mode_... / components/security_interstitials
+    HTTPS-Only / HTTPS-First mode and its interstitial.
+- components/variations/..., components/metrics/... (UMA)
+    Field-trial + metrics reporting to disable/repoint.
+- chrome/browser/safe_browsing/...
+    Needs Google API keys + terms; without them, disable cleanly and
+    ship local blocklists instead — and say so in UI (no fake shield).
+
+What change is needed
+---------------------
+1. Bridge (JNI): get/set default + per-origin ContentSetting for the
+   types BeeRoom exposes; Rust privacy module owns policy + validation,
+   Kotlin renders UI, Chromium enforces. One source of truth: if UI
+   and Chromium disagree, Chromium's value is shown (never fake state).
+2. Defaults on first run (from config/permissions.toml):
+   third_party_cookies=block, camera/mic/location/notifications=ask,
+   popups=block, javascript=allow, tracking_protection=true,
+   https_only=true. Defaults are written once; user changes win after.
+3. Tracking protection: third-party cookie blocking + bounce-tracking /
+   state-partitioning features already in Chromium, enabled via
+   feature flags in args/prefs — prefer flags over code forks.
+4. Clear data: bridge to BrowsingDataRemover with BeeRoom's ranges
+   (last hour/day/all) + per-type checkboxes; private profile data is
+   wiped on exit by construction, verify it.
+5. De-Google defaults: variations seed fetching off or repointed,
+   UMA/metrics off, sync off (no Google account sign-in in v1),
+   Safe Browsing off-with-explanation unless keys + terms are in place.
+6. Permission prompts: Android runtime permissions (camera/mic/
+   location) AND site permission must both pass; either denial blocks.
+
+Reference approach
+------------------
+- Bromite/Cromite: the reference catalogue of privacy defaults and
+  de-Googling (what to turn off, which flags). GPL-3.0: ideas yes,
+  code no (unless BeeRoom relicenses).
+- Brave: Shields model — per-site toggles with global defaults; UX
+  reference for the privacy center, not code.
+- Vanadium: hardened defaults on Android; reference for flag choices.
+
+Risk / rebase notes
+-------------------
+- Medium risk. ContentSettings APIs are stable; defaults/flags churn
+  as Chromium adds/removes privacy features each milestone.
+- Feature-flag defaults are the rebase-friendly path; code hunks only
+  for the bridge + anything flags cannot express.
+- Breaking sites is the product risk: third-party cookie blocking +
+  HTTPS-only will break some logins/embeds. Per-site allowlist UI and
+  a one-tap "site broken? relax for this site" path are required.
+- Do not claim protections that are off (Safe Browsing, sync
+  encryption, etc.). Honest labels are a feature.
+
+Verification (when real)
+-------------------------
+- Fresh install: defaults match config/permissions.toml exactly.
+- Third-party cookie test page: blocked; per-site allow works.
+- HTTP site upgrades / interstitial under HTTPS-only.
+- Camera/mic/location: ask once, remember per origin, revocable.
+- Clear data actually removes cookies/history/cache (verify on disk).
+- No traffic to Google variations/metrics endpoints on first run
+  (check with a proxy log — dogfood patch 0001).
+
+--- stub diff skeleton (illustrative only, will not apply) ---
+diff --git a/chrome/browser/content_settings/host_content_settings_map_factory.cc b/chrome/browser/content_settings/host_content_settings_map_factory.cc
+--- a/chrome/browser/content_settings/host_content_settings_map_factory.cc
++++ b/chrome/browser/content_settings/host_content_settings_map_factory.cc
+@@
+ // TODO(beeroom-0004): seed BeeRoom privacy defaults on first run;
+ // expose JNI bridge for default + per-origin settings (Rust policy).
