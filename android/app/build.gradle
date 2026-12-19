@@ -1,0 +1,64 @@
+plugins {
+    id "com.android.application"
+    id "org.jetbrains.kotlin.android"
+    id "org.jetbrains.kotlin.plugin.compose"
+}
+
+android {
+    namespace "com.beeroom.browser"
+    compileSdk 34
+
+    defaultConfig {
+        applicationId "com.beeroom.browser"
+        minSdk 26
+        targetSdk 34
+        versionCode 1
+        versionName "0.1.0"
+
+        // arm64 first; add armeabi-v7a only if the Chromium build supports it.
+        ndk {
+            abiFilters "arm64-v8a"
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            // Signing config is supplied on the VPS via keystore.properties
+            // (never committed). See docs/VPS-BUILD.md.
+        }
+        debug {
+            minifyEnabled false
+        }
+    }
+
+    buildFeatures {
+        compose true
+    }
+
+    packaging {
+        jniLibs {
+            // libbeeroom_core.so (Rust, via scripts/build-rust.sh) and the
+            // Chromium engine .so files land in src/main/jniLibs/arm64-v8a/
+            // during the VPS build. They are NOT in this scaffold.
+            useLegacyPackaging false
+        }
+    }
+}
+
+dependencies {
+    implementation "androidx.core:core-ktx:1.13.1"
+    implementation "androidx.activity:activity-compose:1.9.2"
+    implementation platform("androidx.compose:compose-bom:2024.09.02")
+    implementation "androidx.compose.ui:ui"
+    implementation "androidx.compose.material3:material3"
+    implementation "androidx.compose.foundation:foundation"
+    implementation "androidx.compose.ui:ui-tooling-preview"
+    implementation "androidx.compose.material:material-icons-extended"
+    implementation "androidx.lifecycle:lifecycle-viewmodel-compose:2.8.4"
+    implementation "androidx.lifecycle:lifecycle-runtime-ktx:2.8.4"
+    // Manual navigation state (ui/Navigation.kt) — no navigation-compose dep.
+    debugImplementation "androidx.compose.ui:ui-tooling"
+    // Phase 3+: androidx.sqlite / room for the Rust-owned schema.
+}
