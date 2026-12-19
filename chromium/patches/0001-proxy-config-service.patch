@@ -1,0 +1,116 @@
+BeeRoom patch 0001 — Per-profile proxy via ProxyConfigService bridge
+=====================================================================
+STATUS: NOT COMPILED / PLACEHOLDER — PATCH PLAN ONLY.
+This file is a design skeleton, NOT a working patch. It has never been
+applied to, or compiled against, a Chromium tree. scripts/build-chromium.sh
+skips placeholder patches (anything containing "NOT COMPILED") and prints
+a warning instead of applying them. Real hunks are written on the VPS
+against a checked-out stable branch (docs/VPS-BUILD.md), then this header
+is kept and the stub diff below is replaced.
+
+Origin / licence: BeeRoom-original plan (BSD-3-Clause). No code copied
+from Kiwi/Bromite/Cromite; approaches below are references only. If any
+hunk is later adapted from a GPL project, record it here and relicence
+that patch accordingly (see ../BUILD.md "Licence care").
+
+Goal
+----
+Let the Kotlin UI / Rust core set a per-profile proxy at runtime —
+HTTP, HTTPS, SOCKS4, SOCKS5 (with optional auth), PAC URL, bypass list,
+and "system / direct" — without restarting the browser process.
+Command-line --proxy-server alone is not enough: it is process-global,
+read once at startup, and cannot change when the user switches profile
+or toggles a proxy profile in the UI.
+
+Target Chromium files (verify paths on the pinned branch; they move)
+--------------------------------------------------------------------
+- chrome/browser/net/proxy_config_monitor.cc / .h
+    Owns the ProxyConfigService for the profile; the natural place to
+    swap in a BeeRoom-controlled config source.
+- chrome/browser/profiles/profile_impl.cc (or profile_android.cc)
+    Where the per-profile ProxyConfigService is created/wired.
+- services/network/proxy_config_service.h
+    Interface to implement/wrap: AddObserver, OnLazyPoll, GetLatestProxyConfig.
+- components/proxy_config/proxy_config_dictionary.h
+    The dictionary format Chromium already understands
+    (mode, server, pac_url, bypass_list) — reuse it, do not invent one.
+- chrome/android/java/src/org/chromium/chrome/browser/... (new file)
+    e.g. BeeRoomProxyBridge.java: @CalledByNative / JNI entry the Kotlin
+    layer calls with a validated profile from the Rust core.
+- chrome/browser/android/... (new JNI .cc/.h, registered in JNI headers)
+    Native side of the bridge; posts to the UI thread, updates config,
+    notifies observers so in-flight requests pick up the new proxy.
+- net/proxy_resolution/proxy_config.h
+    ProxyConfig / ProxyServer types (scheme enum incl. SOCKS4/SOCKS5).
+- Auth: chrome/browser/ui/... login delegate path on Android
+    (LoginDelegate / Authenticator) so proxy 407 challenges can be
+    answered from Android Keystore-backed credentials — never from
+    plaintext config, never logged.
+
+What change is needed
+---------------------
+1. A BeeRoomProxyConfigService (or a mode switch inside the existing
+   monitor) whose "latest config" comes from the bridge instead of
+   only from prefs/command line. Priority order, highest first:
+   user-selected BeeRoom profile > command line > system.
+2. JNI bridge: setProxy(mode, server, pacUrl, bypassList) /
+   clearProxy() / getProxyState() returning JSON for the UI.
+   Rust validates first (rust-core/src/proxy.rs: scheme, host, port,
+   PAC URL, password redaction); Chromium trusts but re-validates.
+3. Observer notification on change so the NetworkContext reconfigures
+   without a restart; document that already-open sockets keep the old
+   route until they close (standard Chromium behaviour — say so in UI).
+4. Proxy auth: on 407, look up credentials by proxy origin in
+   Keystore-backed storage; prompt once if absent; never write the
+   password to prefs, logs, or the Rust settings file.
+5. Private/incognito profile: separate config instance; default =
+   inherit regular profile, with a per-private override. Private tabs
+   must never silently fall back to direct if a proxy was promised
+   (fail closed, show error page).
+
+Reference approach (read, do not copy blindly)
+----------------------------------------------
+- Kiwi Browser: exposed proxy settings on Android by wiring its own
+  settings UI to Chromium's proxy config machinery; proof the service
+  layer works on Android, but its UI/prefs approach is desktop-shaped.
+- Bromite/Cromite: proxy-related patches mostly *remove* Google proxy
+  features (data saver / lite mode) — useful negative reference for
+  what to strip, not for adding user proxies. GPL-3.0: reference only.
+- Desktop Chrome: ProxyConfigServiceImpl + policy (ProxyMode etc.) is
+  the canonical model for modes: direct / auto_detect / pac_script /
+  fixed_servers / system. Mirror those mode names in BeeRoom config.
+
+Risk / rebase notes
+-------------------
+- Medium risk. proxy_config_monitor and profile wiring are stable-ish,
+  but Android profile code refactors between milestones.
+- Biggest trap: two config sources fighting (prefs observer overwriting
+  the bridge). Keep a single owner + explicit priority, add a unit test.
+- Auth delegate on Android differs from desktop; budget time to trace
+  the 407 path on a real device with a local mitmproxy/squid.
+- SOCKS5 UDP (for WebRTC) is a separate path; DNS-over-SOCKS must be
+  verified (no local DNS leak) — test, do not assume.
+- Rebase: expect small conflicts each stable bump; keep the bridge in
+  new files so conflicts stay in the few wiring hunks.
+
+Verification (when real)
+-------------------------
+- Unit: config priority + dictionary round-trip.
+- Device: local HTTP proxy + SOCKS5 (with/without auth), PAC file,
+  bypass list, IP-check page before/after toggle without restart,
+  DNS-leak check, private-tab fail-closed check.
+
+--- stub diff skeleton (illustrative only, will not apply) ---
+diff --git a/chrome/browser/net/proxy_config_monitor.cc b/chrome/browser/net/proxy_config_monitor.cc
+--- a/chrome/browser/net/proxy_config_monitor.cc
++++ b/chrome/browser/net/proxy_config_monitor.cc
+@@
+ // TODO(beeroom-0001): if BeeRoom bridge has an active profile, serve it
+ // from BeeRoomProxyConfigService instead of prefs; notify observers on
+ // bridge updates. See patch header for priority order.
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/BeeRoomProxyBridge.java b/chrome/android/java/src/org/chromium/chrome/browser/BeeRoomProxyBridge.java
+new file mode 100644
+--- /dev/null
++++ b/chrome/android/java/src/org/chromium/chrome/browser/BeeRoomProxyBridge.java
+@@ -0,0 +1 @@
++// TODO(beeroom-0001): JNI bridge — setProxy/clearProxy/getProxyState.
