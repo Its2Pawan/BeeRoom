@@ -1,6 +1,11 @@
 package com.beeroom.browser.ui
 
-import androidx.lifecycle.ViewModel
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.beeroom.browser.core.LocalStore
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import com.beeroom.browser.core.Bookmark
 import com.beeroom.browser.core.ClearRange
 import com.beeroom.browser.core.ConsoleEntry
@@ -12,7 +17,6 @@ import com.beeroom.browser.core.HistoryEntry
 import com.beeroom.browser.core.ProxyProfileUi
 import com.beeroom.browser.core.ProxyStatus
 import com.beeroom.browser.core.RustBridge
-import com.beeroom.browser.core.SampleData
 import com.beeroom.browser.core.SettingsState
 import com.beeroom.browser.core.SitePermission
 import com.beeroom.browser.core.TabUi
@@ -25,19 +29,20 @@ import kotlinx.coroutines.flow.update
 /** Whole-app UI state. One StateFlow keeps manual navigation simple. */
 data class AppState(
     val screen: Screen = Screen.Start,
-    val tabs: List<TabUi> = SampleData.tabs,
-    val activeTabId: Long = SampleData.tabs.first().id,
-    val bookmarks: List<Bookmark> = SampleData.bookmarks,
-    val history: List<HistoryEntry> = SampleData.history,
-    val downloads: List<DownloadItem> = SampleData.downloads,
-    val proxies: List<ProxyProfileUi> = SampleData.proxies,
-    val extensions: List<ExtensionUi> = SampleData.extensions,
+    // Real local data (LocalStore), not sample data.
+    val tabs: List<TabUi> = listOf(TabUi(1, "BeeRoom — start", "beeroom://start")),
+    val activeTabId: Long = 1L,
+    val bookmarks: List<Bookmark> = emptyList(),
+    val history: List<HistoryEntry> = emptyList(),
+    val downloads: List<DownloadItem> = emptyList(),
+    val proxies: List<ProxyProfileUi> = emptyList(),
+    val extensions: List<ExtensionUi> = emptyList(),
     val settings: SettingsState = SettingsState(),
     val theme: ThemeSettings = ThemeSettings(),
-    val consoleLog: List<ConsoleEntry> = SampleData.consoleLog,
-    val sitePermissions: List<SitePermission> = SampleData.sitePermissions,
-    /** True while data comes from SampleData because the core is unlinked. */
-    val usingSampleData: Boolean = !RustBridge.isAvailable,
+    val consoleLog: List<ConsoleEntry> = emptyList(),
+    val sitePermissions: List<SitePermission> = emptyList(),
+    /** Browsing data is live/local; badge only for unlinked-core screens. */
+    val usingSampleData: Boolean = false,
     val statusMessage: String? = null,
 ) {
     val activeTab: TabUi? get() = tabs.firstOrNull { it.id == activeTabId }
@@ -49,10 +54,42 @@ data class AppState(
  * the core is not linked the bridge returns a failure Result which is
  * surfaced in [AppState.statusMessage] instead of being hidden.
  */
-class AppViewModel : ViewModel() {
+class AppViewModel(app: Application) : AndroidViewModel(app) {
 
-    private val _state = MutableStateFlow(AppState())
+    private val store = LocalStore(app.applicationContext)
+
+    private val _state = MutableStateFlow(loadInitial())
     val state: StateFlow<AppState> = _state.asStateFlow()
+
+    private fun loadInitial(): AppState {
+        val snap = store.load()
+        val base = AppState()
+        val tabs = snap.tabs.ifEmpty { base.tabs }
+        return base.copy(
+            tabs = tabs,
+            activeTabId = tabs.first().id,
+            bookmarks = snap.bookmarks,
+            history = snap.history,
+            settings = base.settings.copy(
+                engineMode = snap.engineMode ?: base.settings.engineMode,
+                searchEngine = snap.searchEngine ?: base.settings.searchEngine,
+            ),
+            theme = base.theme.copy(
+                mode = snap.themeMode ?: base.theme.mode,
+                accentArgb = snap.accentArgb ?: base.theme.accentArgb,
+            ),
+        )
+    }
+
+    init {
+        // Persist real user data (debounced). Private tabs excluded in store.
+        viewModelScope.launch {
+            _state.collect { s ->
+                delay(400)
+                store.save(s.tabs, s.bookmarks, s.history, s.settings, s.theme)
+            }
+        }
+    }
 
     private var nextId = 10_000L
     private fun newId(): Long = nextId++
@@ -74,7 +111,9 @@ class AppViewModel : ViewModel() {
     fun navigate(screen: Screen) = _state.update { it.copy(screen = screen) }
 
     fun openUrl(url: String) {
-        val target = RustBridge.omnibox(url).getOrElse { guessUrl(url) }
+        val target = RustBridge.omnibox(url).getOrNull()
+            ?.let { runCatching { org.json.JSONObject(it).optString("url") }.getOrNull() }
+            ?.takeIf { it.isNotBlank() } ?: guessUrl(url)
         _state.update { s ->
             val tabs = s.tabs.map {
                 if (it.id == s.activeTabId) it.copy(url = target, title = hostOf(target)) else it
@@ -95,8 +134,11 @@ class AppViewModel : ViewModel() {
             trimmed.startsWith("http://") || trimmed.startsWith("https://") ||
                 trimmed.startsWith("beeroom://") -> trimmed
             trimmed.contains('.') && !trimmed.contains(' ') -> "https://$trimmed"
-            else -> "https://duckduckgo.com/?q=" +
-                java.net.URLEncoder.encode(trimmed, "UTF-8")
+            else -> {
+                val template = _state.value.settings.searchEngine.template
+                    .ifBlank { "https://duckduckgo.com/?q=%s" }
+                template.replace("%s", java.net.URLEncoder.encode(trimmed, "UTF-8"))
+            }
         }
     }
 

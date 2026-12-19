@@ -1,7 +1,11 @@
 package com.beeroom.browser.engine
 
 import android.annotation.SuppressLint
+import android.app.DownloadManager
 import android.content.Context
+import android.net.Uri
+import android.os.Environment
+import android.webkit.URLUtil
 import android.view.View
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
@@ -108,6 +112,25 @@ class LightEngine(private val context: Context) : ChromiumEngine {
 
                     override fun onReceivedTitle(view: WebView, title: String?) =
                         notify(tabId, view)
+                }
+                // Real downloads via system DownloadManager.
+                setDownloadListener { url, userAgent, contentDisposition, mimeType, _ ->
+                    runCatching {
+                        val name = URLUtil.guessFileName(url, contentDisposition, mimeType)
+                        val request = DownloadManager.Request(Uri.parse(url))
+                            .setMimeType(mimeType)
+                            .addRequestHeader("User-Agent", userAgent)
+                            .setTitle(name)
+                            .setNotificationVisibility(
+                                DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED,
+                            )
+                            .setDestinationInExternalPublicDir(
+                                Environment.DIRECTORY_DOWNLOADS, name,
+                            )
+                        val dm = context.getSystemService(Context.DOWNLOAD_SERVICE)
+                            as DownloadManager
+                        dm.enqueue(request)
+                    }
                 }
                 applyDesktopMode(this)
             }
