@@ -1,0 +1,15 @@
+# Default site-permission policy (enforced via Chromium ContentSettings).
+# Values: allow | block | ask
+
+[site_permissions]
+third_party_cookies = "block"
+camera = "ask"
+microphone = "ask"
+location = "ask"
+notifications = "ask"
+popups = "block"
+javascript = "allow"
+
+[privacy]
+tracking_protection = true
+https_only = true
